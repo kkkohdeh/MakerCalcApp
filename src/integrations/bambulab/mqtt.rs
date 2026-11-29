@@ -257,10 +257,7 @@ impl Report {
             print["gcode_state"].as_str(),
             Some("IDLE" | "FINISH" | "FAILED")
         );
-        let starts = matches!(
-            incoming["gcode_state"].as_str(),
-            Some("PREPARE" | "RUNNING")
-        );
+        let starts = super::status(incoming) == Some(crate::shared::printer::PrintStatus::Printing);
         if !(renamed || (was_done && starts)) {
             return;
         }
