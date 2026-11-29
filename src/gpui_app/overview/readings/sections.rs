@@ -1,8 +1,8 @@
 //! Presentation groups retain resource identity before the readings become text.
-use super::{Field, Group, Readings, Unit, Value, presentation};
+use super::{Field, Group, Readings, Unit, Value, presentation, push};
 use crate::gpui_app::overview::layout::{Block, Shape};
 use crate::i18n::t;
-use crate::shared::workspace::{Device, DeviceKind, ResourceId};
+use crate::shared::workspace::{DetailState, Device, DeviceKind, ResourceId};
 
 pub(super) struct Section<'a> {
     pub(super) resource: Option<ResourceId>,
@@ -264,4 +264,44 @@ pub(super) fn label(field: &Field<'_>, locale: &str) -> String {
         _ => field.key,
     };
     t!(key, locale = locale).into_owned()
+}
+
+pub(super) fn append_job_fields<'a>(
+    detail: &DetailState,
+    groups: &mut std::collections::BTreeMap<Group, Vec<Field<'a>>>,
+) {
+    if let Some(transfer) = &detail.machine.file_transfer {
+        let fields = groups.entry(Group::Transfer).or_default();
+        push(
+            fields,
+            "printers.overview.technical.transfer_progress",
+            transfer
+                .progress_pct
+                .map(|value| Value::Number(value, Unit::Percent)),
+        );
+        push(
+            fields,
+            "printers.overview.technical.transfer_elapsed",
+            transfer
+                .elapsed_s
+                .map(|value| Value::Number(value, Unit::Seconds)),
+        );
+        push(
+            fields,
+            "printers.overview.technical.transferred_bytes",
+            transfer.transferred_bytes.map(Value::Bytes),
+        );
+    }
+    if let Some(seconds) = detail.machine.filament_change_in_s {
+        groups.entry(Group::Execution).or_default().push(Field::new(
+            "printers.overview.technical.filament_change_in",
+            Value::Number(seconds, Unit::Seconds),
+        ));
+    }
+    if detail.machine.remaining_estimate_uncertain == Some(true) {
+        groups.entry(Group::Execution).or_default().push(Field::new(
+            "printers.overview.technical.estimate_uncertain",
+            Value::Bool(true),
+        ));
+    }
 }

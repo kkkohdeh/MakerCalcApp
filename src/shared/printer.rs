@@ -74,6 +74,7 @@ pub(crate) enum CredentialStatus {
     #[default]
     None,
     Configured,
+    Digest,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

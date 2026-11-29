@@ -19,6 +19,15 @@ use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath}
 
 use crate::state::LocalPrinterId;
 
+mod credentials;
+use credentials::{
+    bambu_credential_error, prusalink_credential_error, validate_connection_secret,
+    validate_secret_header_value,
+};
+pub(crate) use credentials::{
+    bambu_credentials, prusalink_digest_credentials, prusalink_digest_secret,
+};
+
 const DATA_DIRECTORY_NAME: &str = "MakerCalc";
 const CONFIG_FILENAME: &str = "config.json";
 const HISTORY_FILENAME: &str = "history.sqlite3";
@@ -110,33 +119,24 @@ pub(crate) enum Protocol {
     Moonraker,
     Flashforge,
     Bambulab,
+    Prusalink,
 }
 
-pub(crate) fn bambu_port_suggestion(
+pub(crate) fn printer_port_suggestion(
     previous: Protocol,
     next: Protocol,
     port: &str,
 ) -> Option<&'static str> {
     match (previous, next, port.trim()) {
+        (Protocol::Prusalink, Protocol::Prusalink, _) => None,
+        (_, Protocol::Prusalink, "" | "7125" | "8898" | "8899" | "8883") => Some("80"),
+        (Protocol::Prusalink, Protocol::Bambulab, "80") => Some("8883"),
+        (Protocol::Prusalink, _, "80") => Some("7125"),
         (Protocol::Bambulab, Protocol::Bambulab, _) => None,
         (_, Protocol::Bambulab, "" | "7125" | "8898" | "8899") => Some("8883"),
         (Protocol::Bambulab, _, "8883") => Some("7125"),
         _ => None,
     }
-}
-
-pub(crate) fn bambu_credentials(value: &str) -> Option<(&str, &str)> {
-    let (serial, code) = value.split_once(':')?;
-    let (serial, code) = (serial.trim(), code.trim());
-    (!serial.is_empty()
-        && serial.len() <= 63
-        && serial.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        && !code.is_empty()
-        && code.len() <= 64
-        && code
-            .bytes()
-            .all(|byte| byte.is_ascii_graphic() && byte != b':'))
-    .then_some((serial, code))
 }
 
 impl std::fmt::Display for Protocol {
@@ -145,6 +145,7 @@ impl std::fmt::Display for Protocol {
             Self::Moonraker => write!(f, "Moonraker / Klipper"),
             Self::Flashforge => write!(f, "FlashForge (Adventurer 5M / AD5X)"),
             Self::Bambulab => write!(f, "Bambu Lab"),
+            Self::Prusalink => write!(f, "PrusaLink"),
         }
     }
 }
@@ -170,6 +171,15 @@ pub(crate) struct PrinterDraft {
     pub(crate) trusted_lan: bool,
     pub(crate) protocol: Option<Protocol>,
     pub(crate) light_bindings: MoonrakerLightBindings,
+}
+
+impl PrinterDraft {
+    fn protocol(&self) -> Protocol {
+        self.protocol.unwrap_or(match self.port {
+            8898 | 8899 => Protocol::Flashforge,
+            _ => Protocol::Moonraker,
+        })
+    }
 }
 
 pub(crate) struct ConfigStore {
@@ -262,22 +272,19 @@ impl PersistedConfig {
             .next_local_id
             .checked_add(1)
             .ok_or_else(|| ConfigError::Validation("el contador local está agotado".to_owned()))?;
-        let protocol = draft
-            .protocol
-            .unwrap_or(if draft.port == 8898 || draft.port == 8899 {
-                Protocol::Flashforge
-            } else {
-                Protocol::Moonraker
-            });
+        let protocol = draft.protocol();
         let auth = match (protocol, draft.trusted_lan, draft.api_key) {
             (Protocol::Bambulab, _, Some(key)) if bambu_credentials(&key).is_none() => {
                 return Err(bambu_credential_error());
             }
-            (Protocol::Flashforge | Protocol::Bambulab, _, Some(key)) => MoonrakerAuth::ApiKey {
-                secret_dpapi: protect_secret(key.as_bytes())?,
-            },
+            (Protocol::Flashforge | Protocol::Bambulab | Protocol::Prusalink, _, Some(key)) => {
+                MoonrakerAuth::ApiKey {
+                    secret_dpapi: protect_secret(key.as_bytes())?,
+                }
+            }
             (Protocol::Flashforge, _, None) => MoonrakerAuth::TrustedLan,
             (Protocol::Bambulab, _, None) => return Err(bambu_credential_error()),
+            (Protocol::Prusalink, _, None) => return Err(prusalink_credential_error()),
             (Protocol::Moonraker, true, None) => MoonrakerAuth::TrustedLan,
             (Protocol::Moonraker, false, Some(api_key)) => MoonrakerAuth::ApiKey {
                 secret_dpapi: protect_secret(api_key.as_bytes())?,
@@ -374,33 +381,30 @@ impl PersistedConfig {
             .map(|printer| (printer.connection.protocol, printer.connection.auth.clone()))
             .ok_or_else(|| ConfigError::Validation("la impresora ya no existe".to_owned()))?;
 
-        let protocol = draft
-            .protocol
-            .unwrap_or(if draft.port == 8898 || draft.port == 8899 {
-                Protocol::Flashforge
-            } else {
-                Protocol::Moonraker
-            });
+        let protocol = draft.protocol();
 
         let auth = match (protocol, draft.trusted_lan, draft.api_key) {
             (Protocol::Bambulab, _, Some(key)) if bambu_credentials(&key).is_none() => {
                 return Err(bambu_credential_error());
             }
-            (Protocol::Flashforge | Protocol::Bambulab, _, Some(key)) if !key.trim().is_empty() => {
-                validate_secret_header_value(&key)?;
+            (Protocol::Flashforge | Protocol::Bambulab | Protocol::Prusalink, _, Some(key))
+                if !key.trim().is_empty() =>
+            {
+                validate_connection_secret(protocol, &key)?;
                 MoonrakerAuth::ApiKey {
                     secret_dpapi: protect_secret(key.as_bytes())?,
                 }
             }
             (Protocol::Flashforge, _, Some(_)) => MoonrakerAuth::TrustedLan,
             (Protocol::Flashforge, _, None) => existing_auth,
-            (Protocol::Bambulab, _, None)
-                if existing_protocol == Protocol::Bambulab
+            (Protocol::Bambulab | Protocol::Prusalink, _, None)
+                if existing_protocol == protocol
                     && matches!(existing_auth, MoonrakerAuth::ApiKey { .. }) =>
             {
                 existing_auth
             }
             (Protocol::Bambulab, _, _) => return Err(bambu_credential_error()),
+            (Protocol::Prusalink, _, _) => return Err(prusalink_credential_error()),
             (Protocol::Moonraker, true, None) => MoonrakerAuth::TrustedLan,
             (Protocol::Moonraker, false, Some(api_key)) => {
                 validate_secret_header_value(&api_key)?;
@@ -659,17 +663,9 @@ fn validate_printer_draft(draft: &PrinterDraft) -> Result<(), ConfigError> {
             "el puerto debe estar entre 1 y 65535".to_owned(),
         ));
     }
-    let protocol = draft
-        .protocol
-        .unwrap_or(if draft.port == 8898 || draft.port == 8899 {
-            Protocol::Flashforge
-        } else {
-            Protocol::Moonraker
-        });
+    let protocol = draft.protocol();
     if protocol == Protocol::Moonraker {
         validate_light_bindings(&draft.light_bindings)?;
-    }
-    if protocol == Protocol::Moonraker {
         match (draft.trusted_lan, draft.api_key.as_deref()) {
             (true, None) => Ok(()),
             (false, Some(api_key)) => validate_secret_header_value(api_key),
@@ -680,10 +676,9 @@ fn validate_printer_draft(draft: &PrinterDraft) -> Result<(), ConfigError> {
                 "Moonraker requiere API key o acceso de confianza explícito".to_owned(),
             )),
         }
+    } else if let Some(key) = draft.api_key.as_deref() {
+        validate_connection_secret(protocol, key)
     } else {
-        if let Some(key) = draft.api_key.as_deref() {
-            validate_secret_header_value(key)?;
-        }
         Ok(())
     }
 }
@@ -759,6 +754,11 @@ fn validate_name(name: &str) -> Result<(), ConfigError> {
 }
 
 fn validate_host(host: &str) -> Result<(), ConfigError> {
+    let invalid_host = || {
+        ConfigError::Validation(
+            crate::i18n::t!("printers.discovery.errors.invalid_host").into_owned(),
+        )
+    };
     let host = host.trim();
     if host.is_empty()
         || host.len() > 255
@@ -769,34 +769,11 @@ fn validate_host(host: &str) -> Result<(), ConfigError> {
                 || matches!(character, '@' | '/' | '?' | '#')
         })
     {
-        return Err(ConfigError::Validation(
-            "host Moonraker inválido".to_owned(),
-        ));
+        return Err(invalid_host());
     }
-    let url = Url::parse(&format!("http://{host}"))
-        .map_err(|_| ConfigError::Validation("host Moonraker inválido".to_owned()))?;
+    let url = Url::parse(&format!("http://{host}")).map_err(|_| invalid_host())?;
     if url.host_str().is_none() || url.port().is_some() || url.path() != "/" {
-        return Err(ConfigError::Validation(
-            "host Moonraker inválido".to_owned(),
-        ));
-    }
-    Ok(())
-}
-
-fn bambu_credential_error() -> ConfigError {
-    ConfigError::Validation(
-        crate::i18n::t!("printers.form.errors.access_code_required").into_owned(),
-    )
-}
-
-fn validate_secret_header_value(value: &str) -> Result<(), ConfigError> {
-    if value.is_empty()
-        || value.len() > 8 * 1024
-        || !value.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
-    {
-        return Err(ConfigError::Validation(
-            "la credencial debe ser ASCII visible, sin espacios ni controles".to_owned(),
-        ));
+        return Err(invalid_host());
     }
     Ok(())
 }

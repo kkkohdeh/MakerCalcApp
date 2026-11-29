@@ -287,8 +287,16 @@ pub(crate) struct MachineInfo {
     pub(crate) material_motion_idle: Option<bool>,
     /// True only when all reported access panels are closed; None means no confirmed sensor.
     pub(crate) enclosure_closed: Option<bool>,
+    #[serde(skip)]
+    pub(crate) file_transfer: Option<FileTransferReadings>,
+    #[serde(skip)]
+    pub(crate) filament_change_in_s: Option<f64>,
+    #[serde(skip)]
+    pub(crate) remaining_estimate_uncertain: Option<bool>,
     pub(crate) issues: Vec<PrinterIssue>,
     pub(crate) speed_override_range_pct: Option<[u16; 2]>,
+    #[serde(skip)]
+    pub(crate) flow_override_range_pct: Option<[u16; 2]>,
     #[serde(skip)]
     pub(crate) print_speed_profiles: Option<PrintSpeedProfiles>,
     #[serde(skip)]
@@ -309,6 +317,13 @@ pub(crate) struct MachineInfo {
     pub(crate) acknowledgeable_alert: Option<(super::telemetry::ElementId, ResourceId)>,
     pub(crate) actions: Vec<MachineActionKind>,
     pub(crate) software: Vec<SoftwareVersion>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct FileTransferReadings {
+    pub(crate) progress_pct: Option<f64>,
+    pub(crate) elapsed_s: Option<f64>,
+    pub(crate) transferred_bytes: Option<u64>,
 }
 
 impl MachineInfo {
@@ -432,6 +447,9 @@ pub(crate) struct Extrusion {
 pub(crate) struct MotionSettings {
     pub(crate) commanded_position_mm: Option<[f64; 3]>,
     pub(crate) work_position_mm: Option<[f64; 3]>,
+    /// Observed logical coordinates when at least one axis is missing.
+    #[serde(skip)]
+    pub(crate) work_position_axes_mm: Option<[Option<f64>; 3]>,
     pub(crate) origin_offset_mm: Option<[f64; 3]>,
     pub(crate) travel_min_mm: Option<[f64; 3]>,
     pub(crate) travel_max_mm: Option<[f64; 3]>,

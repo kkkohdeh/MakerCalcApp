@@ -72,7 +72,7 @@
       "cancel": "cancelar impresión",
       "temperature": "cambiar temperatura",
       "light": "cambiar luz",
-      "upload": "subir G-code",
+      "upload": "subir archivo",
       "machine_control": "controlar impresora",
       "machine_control_rejected": "No se pudo aplicar el control. Comprueba el estado de la impresora antes de volver a intentarlo.",
       "busy_control": "Hay otra operación de impresora en curso.",
@@ -394,7 +394,7 @@
       "upload": {
         "sending": "Subiendo archivo G-code",
         "error": "No se pudo subir el archivo",
-        "title": "Subir G-code",
+        "title": "subir archivo",
         "action": "Subir archivo"
       },
       "this_printer": "esta impresora"
@@ -562,6 +562,15 @@
       "supply_active": "Activo: %{value}",
       "technical_details": "Detalles técnicos",
       "technical": {
+        "file_transfer": "Transferencia de archivo",
+        "transfer_progress": "Progreso de transferencia",
+        "transfer_elapsed": "Tiempo de transferencia",
+        "transferred_bytes": "Datos transferidos",
+        "filament_change_in": "Cambio de filamento en",
+        "estimate_uncertain": "Tiempo restante aproximado",
+        "work_x": "Posición de trabajo X",
+        "work_y": "Posición de trabajo Y",
+        "work_z": "Posición de trabajo Z",
         "positions_modes": "Posiciones y modos",
         "speeds_factors": "Velocidades y factores",
         "current_temperature": "Actual",
@@ -594,6 +603,7 @@
       "reported_name": "Nombre informado por la impresora",
       "activity": "Actividad de máquina",
       "enclosure_closed": "Cerramiento cerrado",
+      "material_station": "Estación de material",
       "material_station_slots": "Posiciones de la estación de material",
       "printer_issue": "Problema de impresora",
       "operation_step": "Paso de la operación",
@@ -641,6 +651,7 @@
     },
     "controls": {
       "speed": "Velocidad de impresión (%)",
+      "flow": "Flujo de impresión (%)",
       "speed_profile": "%{profile} (%{percent} %)",
       "speed_profile_current": "Velocidad de impresión · %{profile}",
       "speed_profile_running": "Disponible durante la impresión.",
@@ -744,6 +755,25 @@
       "flow_calibration": "Calibrar flujo antes de imprimir",
       "timelapse": "Grabar timelapse",
       "unsupported": "La impresora no anuncia la opción de impresión solicitada."
+    },
+    "prusalink": {
+        "ambient_sensor": "Sensor ambiente",
+        "cpu_sensor": "Sensor de CPU",
+        "digest": "Usar HTTP Digest",
+        "username": "Usuario",
+        "password": "Contraseña",
+        "digest_required": "Introduce un usuario y una contraseña válidos de PrusaLink.",
+        "saved_digest": "Credenciales guardadas. Deja ambos campos vacíos para conservarlas.",
+        "control_unavailable": "Esta acción no está disponible para el trabajo actual.",
+        "control_rejected": "La impresora rechazó la orden.",
+        "needs_attention": "La impresora requiere atención",
+        "hotend_fan": "Ventilador del hotend",
+        "key_label": "Clave de PrusaLink",
+        "key_placeholder": "Clave requerida",
+        "credentials": "PrusaLink rechazó las credenciales. Revisa el método de autenticación y las credenciales guardadas.",
+        "unreachable": "No se pudo conectar con PrusaLink.",
+        "invalid_response": "PrusaLink devolvió una respuesta inválida.",
+        "manual": "Agrega impresoras PrusaLink desde el formulario manual."
     },
     "bambulab": {
       "errors": {

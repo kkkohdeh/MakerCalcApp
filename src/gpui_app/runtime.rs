@@ -68,6 +68,7 @@ impl MakerCalcGpuiApp {
             print_countdown: None,
             print_countdown_task: None,
             pending_delete: None,
+            pending_file_delete: None,
             pending_upload: None,
             file_picker_open: false,
             diagnostics: crate::diagnostics::drain_display_lines(200).into(),

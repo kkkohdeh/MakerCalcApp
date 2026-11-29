@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::gcode::GcodeFacts;
+use super::printer::PrintStatus;
 use super::telemetry::ElementId;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -77,9 +78,68 @@ pub(crate) enum Support {
     Unavailable,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum PrintFileFormat {
+    Gcode,
+    G,
+    Bgcode,
+}
+
+impl PrintFileFormat {
+    pub(crate) const TEXT_GCODE: [Self; 2] = [Self::Gcode, Self::G];
+
+    pub(crate) fn extension(self) -> &'static str {
+        match self {
+            Self::Gcode => "gcode",
+            Self::G => "g",
+            Self::Bgcode => "bgcode",
+        }
+    }
+
+    pub(crate) fn reported(value: &str) -> Option<Self> {
+        let extension = value.strip_prefix('.').unwrap_or(value);
+        [Self::Gcode, Self::G, Self::Bgcode]
+            .into_iter()
+            .find(|format| extension.eq_ignore_ascii_case(format.extension()))
+    }
+
+    pub(crate) fn for_name(name: &str) -> Option<Self> {
+        let (basename, extension) = name.rsplit_once('.')?;
+        (!basename.trim().is_empty())
+            .then(|| Self::reported(extension))
+            .flatten()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum FileUploadSupport {
+    #[default]
+    Unknown,
+    Unavailable,
+    Available(Vec<PrintFileFormat>),
+}
+
+impl FileUploadSupport {
+    pub(crate) fn formats(&self) -> &[PrintFileFormat] {
+        match self {
+            Self::Unknown => &PrintFileFormat::TEXT_GCODE,
+            Self::Unavailable => &[],
+            Self::Available(formats) => formats,
+        }
+    }
+
+    pub(crate) fn allows(&self, name: &str) -> bool {
+        PrintFileFormat::for_name(name).is_some_and(|format| self.formats().contains(&format))
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub(crate) struct Capabilities {
     pub(crate) files: Support,
+    pub(crate) start_print: Support,
+    pub(crate) upload_files: FileUploadSupport,
     pub(crate) history: Support,
     pub(crate) queue: Support,
     pub(crate) cameras: Support,
@@ -87,6 +147,7 @@ pub(crate) struct Capabilities {
     pub(crate) lighting: Support,
     pub(crate) sensors: Support,
     pub(crate) material_station: Support,
+    pub(crate) start_with_material_station: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -208,6 +269,8 @@ pub(crate) struct PrinterFile {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub(crate) struct FileDetails {
+    #[serde(skip)]
+    pub(crate) can_delete: bool,
     pub(crate) size_bytes: Option<u64>,
     pub(crate) analysis: GcodeFacts,
     pub(crate) metadata_status: ReadStatus,
@@ -280,6 +343,8 @@ pub(crate) struct DetailState {
     pub(crate) revision: u64,
     pub(crate) live: bool,
     pub(crate) capabilities: Capabilities,
+    #[serde(skip)]
+    pub(crate) start_print_after_job: bool,
     pub(crate) devices: Vec<Device>,
     /// Verified primary heater destinations for the existing local target action.
     pub(crate) temperature_targets: Vec<HeaterKind>,
@@ -302,12 +367,19 @@ pub(crate) struct DetailState {
 }
 
 impl DetailState {
+    pub(crate) fn permits_start_from(&self, status: PrintStatus) -> bool {
+        status == PrintStatus::Idle
+            || (self.start_print_after_job
+                && matches!(status, PrintStatus::Completed | PrintStatus::Cancelled))
+    }
+
     pub(crate) fn empty(generation: u64) -> Self {
         Self {
             generation,
             revision: 0,
             live: false,
             capabilities: Capabilities::default(),
+            start_print_after_job: false,
             devices: Vec::new(),
             temperature_targets: Vec::new(),
             files: ReadResult::default(),
@@ -399,7 +471,7 @@ pub(crate) enum PrinterActionKind {
     CancelPrint,
     SetTemperature,
     SetLight,
-    UploadGcode,
+    UploadFile,
     MachineControl,
 }
 
@@ -539,7 +611,7 @@ pub(crate) enum PrinterAction {
         connection_epoch: u64,
         submitted_at: Instant,
     },
-    UploadGcode {
+    UploadFile {
         source: PathBuf,
         destination: String,
     },
@@ -601,7 +673,7 @@ impl PrinterAction {
             Self::CancelPrint(..) => PrinterActionKind::CancelPrint,
             Self::SetTemperatureTarget { .. } => PrinterActionKind::SetTemperature,
             Self::ToggleLight { .. } => PrinterActionKind::SetLight,
-            Self::UploadGcode { .. } => PrinterActionKind::UploadGcode,
+            Self::UploadFile { .. } => PrinterActionKind::UploadFile,
         }
     }
 }
@@ -797,12 +869,18 @@ pub(crate) fn validate_upload(
     source: &Path,
     destination: &str,
 ) -> Result<u64, UploadValidationError> {
+    validate_file_upload(source, destination, &PrintFileFormat::TEXT_GCODE)
+}
+
+pub(crate) fn validate_file_upload(
+    source: &Path,
+    destination: &str,
+    formats: &[PrintFileFormat],
+) -> Result<u64, UploadValidationError> {
     if destination.len() > 512
         || destination.contains(['/', '\\'])
         || destination.chars().any(char::is_control)
-        || !destination.rsplit_once('.').is_some_and(|(_, ext)| {
-            ext.eq_ignore_ascii_case("gcode") || ext.eq_ignore_ascii_case("g")
-        })
+        || PrintFileFormat::for_name(destination).is_none_or(|format| !formats.contains(&format))
     {
         return Err(UploadValidationError::InvalidName);
     }

@@ -14,7 +14,7 @@ use crate::edge::{EdgeAction, EdgeCommand};
 use crate::shared::printer::PrintStatus;
 use crate::shared::workspace::{
     PrintControlContext, PrintOptionKind, PrinterAction, PrinterActionKind, ResourceId,
-    StartPrintOptions, Support,
+    StartPrintOptions,
 };
 use crate::state::LocalPrinterId;
 
@@ -224,7 +224,7 @@ impl MakerCalcGpuiApp {
         cx.notify();
     }
 
-    fn confirm_printer_ready(
+    pub(in crate::gpui_app) fn confirm_printer_ready(
         &mut self,
         printer_id: LocalPrinterId,
         session_generation: u64,
@@ -343,15 +343,17 @@ impl MakerCalcGpuiApp {
             cx,
         ) && let Some(printer) = self.printers.get(&pending.printer_id)
         {
-            let supports_ifs =
-                printer.detail_state.capabilities.material_station == Support::Available;
+            let supports_material_option = printer
+                .detail_state
+                .capabilities
+                .start_with_material_station;
             let has_option = |kind| printer.detail_state.machine.print_options.contains(&kind);
             let send_result = printer.actions.try_send(PrinterAction::StartPrint {
                 file_id: pending.file_id,
                 options: StartPrintOptions {
                     bed_leveling: self.print_bed_leveling
                         && has_option(PrintOptionKind::BedLeveling),
-                    material_station: supports_ifs && self.print_material_station,
+                    material_station: supports_material_option && self.print_material_station,
                     material_assignments: Vec::new(),
                     first_layer_inspection: self.print_first_layer_inspection
                         && has_option(PrintOptionKind::FirstLayerInspection),
@@ -467,57 +469,6 @@ impl MakerCalcGpuiApp {
             });
         })
         .detach();
-    }
-
-    pub(super) fn cancel_upload(&mut self, cx: &mut Context<Self>) {
-        self.pending_upload = None;
-        cx.notify();
-    }
-
-    pub(super) fn confirm_upload(&mut self, cx: &mut Context<Self>) {
-        let Some(pending) = self.pending_upload.take() else {
-            return;
-        };
-        if self.confirm_printer_ready(
-            pending.printer_id,
-            pending.session_generation,
-            pending.connection_epoch,
-            "printers.confirmations.upload.error",
-            cx,
-        ) && let Some(printer) = self.printers.get(&pending.printer_id)
-        {
-            let send_result = printer.actions.try_send(PrinterAction::UploadGcode {
-                source: pending.source,
-                destination: pending.destination.clone(),
-            });
-            match send_result {
-                Ok(()) => {
-                    self.push_toast(
-                        ToastKind::Info,
-                        t!("printers.confirmations.upload.sending").into_owned(),
-                        Some(pending.destination),
-                        cx,
-                    );
-                }
-                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                    self.push_toast(
-                        ToastKind::Error,
-                        t!("printers.confirmations.upload.error").into_owned(),
-                        Some(t!("printers.errors.queue_full").into_owned()),
-                        cx,
-                    );
-                }
-                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                    self.push_toast(
-                        ToastKind::Error,
-                        t!("printers.confirmations.upload.error").into_owned(),
-                        Some(t!("printers.errors.channel_closed").into_owned()),
-                        cx,
-                    );
-                }
-            }
-        }
-        cx.notify();
     }
 
     pub(super) fn render_delete_confirmation(
@@ -671,8 +622,8 @@ impl MakerCalcGpuiApp {
             .map(|p| p.detail_state.machine.print_options.as_slice())
             .unwrap_or_default();
         let supports_options = !print_options.is_empty();
-        let supports_ifs = printer
-            .is_some_and(|p| p.detail_state.capabilities.material_station == Support::Available);
+        let supports_material_option =
+            printer.is_some_and(|p| p.detail_state.capabilities.start_with_material_station);
         let printer_name = printer.map_or_else(
             || t!("printers.confirmations.this_printer").into_owned(),
             |p| p.name.clone(),
@@ -739,7 +690,7 @@ impl MakerCalcGpuiApp {
                                             .child(file_label),
                                     ),
                             )
-                            .when(supports_options || supports_ifs, |col| {
+                            .when(supports_options || supports_material_option, |col| {
                                 col.child(
                                     v_flex()
                                         .gap_2()
@@ -784,7 +735,7 @@ impl MakerCalcGpuiApp {
                                                 .checked(self.print_timelapse)
                                                 .on_change(cx.listener(|app, value, _, cx| { app.print_timelapse = *value; cx.notify(); }))
                                         ))
-                                        .when(supports_ifs, |options| {
+                                        .when(supports_material_option, |options| {
                                             options
                                                 .child(
                                                     Checkbox::new("print-material-station")

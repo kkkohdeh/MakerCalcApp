@@ -26,8 +26,10 @@ use super::format::{format_bytes, format_duration};
 use super::media::ImageSlot;
 use super::{MakerCalcGpuiApp, PrinterEntry};
 
+mod delete;
 pub(super) mod list;
 mod upload;
+pub(super) use delete::PendingFileDelete;
 
 impl MakerCalcGpuiApp {
     pub(super) fn bind_files_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -156,11 +158,23 @@ pub(super) fn print_disabled_reason_with_locale(
             "files.print.disabled.telemetry_waiting",
             locale = locale
         ))
+    } else if printer.detail_state.capabilities.start_print
+        == crate::shared::workspace::Support::Unavailable
+    {
+        Some(rust_i18n::t!(
+            "files.print.disabled.unsupported",
+            locale = locale
+        ))
     } else if printer.operation_state.is_pending() {
         Some(rust_i18n::t!(
             "files.print.disabled.operation_pending",
             locale = locale
         ))
+    } else if printer
+        .detail_state
+        .permits_start_from(printer.state.telemetry.print_state)
+    {
+        None
     } else if printer.state.telemetry.print_state == PrintStatus::Completed {
         Some(rust_i18n::t!(
             "files.print.disabled.bed_not_cleared",
@@ -176,13 +190,11 @@ pub(super) fn print_disabled_reason_with_locale(
             "files.print.disabled.print_paused",
             locale = locale
         ))
-    } else if printer.state.telemetry.print_state != PrintStatus::Idle {
+    } else {
         Some(rust_i18n::t!(
             "files.print.disabled.not_ready",
             locale = locale
         ))
-    } else {
-        None
     }
 }
 
@@ -207,6 +219,13 @@ pub(super) fn files_panel(
 ) -> AnyElement {
     let controls_disabled = printer.state.connection != LanConnection::Connected
         || !printer.state.telemetry_ready
+        || !printer.operation_state.allows_actions()
+        || printer
+            .detail_state
+            .capabilities
+            .upload_files
+            .formats()
+            .is_empty()
         || printer.operation_state.is_pending();
     let files_status = printer.detail_state.files.status;
     let files = printer.detail_state.files.value.as_deref().unwrap_or(&[]);
@@ -279,6 +298,7 @@ pub(super) fn files_panel(
                         .items_center()
                         .child(
                             Button::new("refresh-files")
+                                .disabled(files_status == ReadStatus::Unsupported)
                                 .small()
                                 .ghost()
                                 .label(rust_i18n::t!("common.actions.refresh"))
@@ -289,10 +309,10 @@ pub(super) fn files_panel(
                         .child(
                             Button::new("upload-gcode")
                                 .small()
-                                .label(rust_i18n::t!("files.actions.upload_gcode"))
+                                .label(rust_i18n::t!("files.actions.upload_files"))
                                 .disabled(controls_disabled)
                                 .on_click(cx.listener(move |app, _, _, cx| {
-                                    app.pick_gcode(printer_id, cx);
+                                    app.pick_print_file(printer_id, cx);
                                 })),
                         ),
                 ),
@@ -387,15 +407,19 @@ pub(super) fn files_panel(
 
     let details_panel = {
         let (active_name, active_size, active_format) = if let Some(file) = active_file {
-            let fmt = if file.display_name.ends_with(".gcode") {
-                "G-code (.gcode)".to_owned()
-            } else if file.display_name.ends_with(".g") {
-                "G-code (.g)".to_owned()
-            } else if file.display_name.ends_with(".3mf") {
-                "3MF (.3mf)".to_owned()
-            } else {
-                "G-code".to_owned()
-            };
+            let fmt = match file
+                .display_name
+                .rsplit_once('.')
+                .map(|(_, ext)| ext.to_ascii_lowercase())
+                .as_deref()
+            {
+                Some("gcode") => "G-code (.gcode)",
+                Some("g" | "gc" | "gco") => "G-code",
+                Some("bgcode") => "Binary G-code (.bgcode)",
+                Some("3mf") => "3MF (.3mf)",
+                _ => "—",
+            }
+            .to_owned();
             (file.display_name.clone(), file.size_bytes, fmt)
         } else {
             (
@@ -418,6 +442,9 @@ pub(super) fn files_panel(
                 d.analysis.print.estimated_seconds.is_some()
                     || d.analysis.filament.length_mm.is_some()
                     || d.analysis.print.total_layers.is_some()
+                    || d.analysis.print.nozzle_temperature_c.is_some()
+                    || d.analysis.print.bed_temperature_c.is_some()
+                    || !d.analysis.material_channels.is_empty()
             })
             .unwrap_or(false);
 
@@ -471,6 +498,39 @@ pub(super) fn files_panel(
                     values = values.item(
                         rust_i18n::t!("files.details.slicing.filament").as_ref(),
                         format!("{:.2} m", mm / 1000.0),
+                        1,
+                    );
+                }
+                for (key, reading) in [
+                    (
+                        "files.details.slicing.planned_nozzle",
+                        facts.print.nozzle_temperature_c,
+                    ),
+                    (
+                        "files.details.slicing.planned_bed",
+                        facts.print.bed_temperature_c,
+                    ),
+                ] {
+                    if let Some(celsius) = reading {
+                        values =
+                            values.item(rust_i18n::t!(key).as_ref(), format!("{celsius:.0} °C"), 1);
+                    }
+                }
+                for channel in &facts.material_channels {
+                    let mass = channel.weight_g.map(|grams| format!("{grams:.2} g"));
+                    let value = match (channel.material.as_deref(), mass) {
+                        (Some(material), Some(mass)) => format!("{material} · {mass}"),
+                        (Some(material), None) => material.to_owned(),
+                        (None, Some(mass)) => mass,
+                        (None, None) => continue,
+                    };
+                    values = values.item(
+                        rust_i18n::t!(
+                            "files.details.slicing.material_channel",
+                            number = u64::from(channel.id) + 1
+                        )
+                        .as_ref(),
+                        value,
                         1,
                     );
                 }
@@ -553,9 +613,25 @@ pub(super) fn files_panel(
                     app.request_start_print(printer_id, fid, fname, cx);
                 }
             }));
-        let print_action_block = v_flex().w_full().gap_1p5().child(print_button).when_some(
-            disabled_reason,
-            |col, reason| {
+        let deletable = active_file
+            .filter(|file| delete::available(printer, file.id))
+            .cloned();
+        let print_action_block = v_flex()
+            .w_full()
+            .gap_1p5()
+            .child(print_button)
+            .when_some(deletable, |col, file| {
+                col.child(
+                    Button::new("delete-selected-file")
+                        .small()
+                        .ghost()
+                        .label(rust_i18n::t!("common.actions.delete"))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.request_file_delete(printer_id, file.clone(), cx);
+                        })),
+                )
+            })
+            .when_some(disabled_reason, |col, reason| {
                 col.child(
                     div()
                         .id("file-print-disabled-reason")
@@ -567,8 +643,7 @@ pub(super) fn files_panel(
                             reason = reason
                         )),
                 )
-            },
-        );
+            });
 
         card::surface(false, cx)
             .id("files-preview-panel")

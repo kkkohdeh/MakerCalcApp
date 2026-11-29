@@ -1,22 +1,18 @@
 use super::components::button::Button;
-use super::components::checkbox::Checkbox;
 use super::components::field::Field;
-use super::components::hover_card::HoverCard;
 use super::components::input::Input;
 use super::components::radio_group::{Radio, RadioGroup};
 use super::components::scroll_area::ScrollAreaExt as _;
 use super::components::switch::Switch;
 use crate::i18n::t;
-use gpui_kit::base::{
-    Align, FocusTrapElement as _, Placement, StyledExt as _, TestSupportExt as _,
-};
+use gpui_kit::base::{FocusTrapElement as _, TestSupportExt as _};
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Role, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    IntoElement, KeyDownEvent, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 
 use crate::config::{MoonrakerLightBinding, MoonrakerLightBindings, PrinterDraft, Protocol};
@@ -26,6 +22,9 @@ use crate::shared::printer::{CredentialStatus, EditableConnectionView};
 use crate::state::LocalPrinterId;
 
 use super::MakerCalcGpuiApp;
+
+mod credentials;
+mod light_help;
 use super::components::{alert_dialog::backdrop, dialog};
 use super::feedback::{ToastKind, log_config_operation};
 
@@ -43,6 +42,7 @@ pub(crate) struct PrinterForm {
     pub(crate) check_code: Entity<InputState>,
     pub(crate) trusted_lan: bool,
     pub(crate) remote_physical: bool,
+    prusalink_digest: bool,
     pub(crate) tls: bool,
     pub(crate) discovered: Option<Candidate>,
     pub(crate) credential_status: CredentialStatus,
@@ -75,39 +75,6 @@ pub(super) fn printer_save_action(
     }
 }
 
-fn light_binding_help(id: &'static str, title: String, example: &'static str) -> HoverCard {
-    let help = t!("printers.form.light_help", example = example).into_owned();
-    HoverCard::new(
-        format!("{id}-hover"),
-        super::components::input_group::icon_button(
-            Button::new(id)
-                .ghost()
-                .icon(IconName::Info)
-                .accessibility_label(
-                    t!(
-                        "printers.form.light_accessibility",
-                        title = title,
-                        help = help
-                    )
-                    .into_owned(),
-                ),
-        ),
-        v_flex()
-            .id(format!("{id}-content"))
-            .test_support()
-            .role(Role::Tooltip)
-            .aria_label(help.clone())
-            .w_full()
-            .min_w_0()
-            .gap_2()
-            .whitespace_normal()
-            .child(div().font_semibold().child(title.clone()))
-            .child(help.clone()),
-    )
-    .width(px(340.))
-    .placement(Placement::Top, Align::End)
-}
-
 impl MakerCalcGpuiApp {
     pub(super) fn empty_printer_form(window: &mut Window, cx: &mut Context<Self>) -> PrinterForm {
         PrinterForm {
@@ -126,7 +93,9 @@ impl MakerCalcGpuiApp {
             host: cx.new(|cx| InputState::new(window, cx).placeholder("192.168.1.100")),
             port: cx.new(|cx| InputState::new(window, cx).default_value("7125")),
             api_key: cx.new(|cx| {
-                InputState::new(window, cx).placeholder(t!("printers.form.api.optional"))
+                InputState::new(window, cx)
+                    .placeholder(t!("printers.form.api.optional"))
+                    .masked(true)
             }),
             serial_number: cx.new(|cx| {
                 InputState::new(window, cx).placeholder(t!("printers.form.serial.placeholder"))
@@ -136,6 +105,7 @@ impl MakerCalcGpuiApp {
             }),
             trusted_lan: true,
             remote_physical: false,
+            prusalink_digest: false,
             tls: false,
             discovered: None,
             credential_status: CredentialStatus::None,
@@ -169,7 +139,7 @@ impl MakerCalcGpuiApp {
             return;
         };
         let view = &printer.connection_view;
-        let is_configured = view.credential_status == CredentialStatus::Configured;
+        let is_configured = view.credential_status != CredentialStatus::None;
         let is_rejected = printer.state.connection == crate::state::LanConnection::NeedsCredentials;
         let api_key_placeholder = if is_rejected {
             if is_configured {
@@ -179,6 +149,8 @@ impl MakerCalcGpuiApp {
             }
         } else if is_configured {
             t!("printers.form.api.saved").into_owned()
+        } else if view.protocol == Protocol::Prusalink {
+            t!("printers.prusalink.key_placeholder").into_owned()
         } else {
             t!("printers.form.api.connect_optional").into_owned()
         };
@@ -218,12 +190,25 @@ impl MakerCalcGpuiApp {
             name: cx.new(|cx| InputState::new(window, cx).default_value(printer.name.clone())),
             host: cx.new(|cx| InputState::new(window, cx).default_value(view.host.clone())),
             port: cx.new(|cx| InputState::new(window, cx).default_value(view.port.to_string())),
-            api_key: cx.new(|cx| InputState::new(window, cx).placeholder(api_key_placeholder)),
-            serial_number: cx
-                .new(|cx| InputState::new(window, cx).placeholder(ff_placeholder.clone())),
+            api_key: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(api_key_placeholder)
+                    .masked(true)
+            }),
+            serial_number: cx.new(|cx| {
+                InputState::new(window, cx).placeholder(
+                    if view.credential_status == CredentialStatus::Digest {
+                        t!("printers.prusalink.username").into_owned()
+                    } else {
+                        ff_placeholder.clone()
+                    },
+                )
+            }),
+
             check_code: cx.new(|cx| InputState::new(window, cx).placeholder(ff_placeholder)),
             trusted_lan: view.trusted_lan,
             remote_physical: view.remote_physical,
+            prusalink_digest: view.credential_status == CredentialStatus::Digest,
             tls: view.tls,
             discovered: None,
             credential_status: view.credential_status,
@@ -254,13 +239,26 @@ impl MakerCalcGpuiApp {
             form.protocol = match index {
                 1 => Protocol::Flashforge,
                 2 => Protocol::Bambulab,
+                3 => Protocol::Prusalink,
                 _ => Protocol::Moonraker,
             };
             if form.protocol != Protocol::Moonraker {
                 form.tls = false;
             }
+            if (previous == Protocol::Prusalink) != (form.protocol == Protocol::Prusalink) {
+                form.prusalink_digest = false;
+                let placeholder = if form.protocol == Protocol::Prusalink {
+                    t!("printers.prusalink.key_placeholder")
+                } else {
+                    t!("printers.form.api.optional")
+                };
+                form.api_key.update(cx, |input, cx| {
+                    input.set_value("", window, cx);
+                    input.set_placeholder(placeholder.into_owned(), window, cx);
+                });
+            }
             if form.editing.is_none()
-                && let Some(port) = crate::config::bambu_port_suggestion(
+                && let Some(port) = crate::config::printer_port_suggestion(
                     previous,
                     form.protocol,
                     &form.port.read(cx).value(),
@@ -292,7 +290,28 @@ impl MakerCalcGpuiApp {
             }
         };
         let (trusted_lan, api_key) = match form.protocol {
-            Protocol::Moonraker => {
+            Protocol::Prusalink if form.prusalink_digest => {
+                let user = value(&form.serial_number);
+                let password = value(&form.api_key);
+                if user.trim().is_empty()
+                    && password.is_empty()
+                    && form.editing.is_some()
+                    && form.credential_status == CredentialStatus::Digest
+                {
+                    (false, None)
+                } else if let Some(secret) =
+                    crate::config::prusalink_digest_secret(user.trim(), &password)
+                {
+                    (false, Some(secret))
+                } else {
+                    self.mutation_error =
+                        Some(t!("printers.prusalink.digest_required").into_owned());
+                    cx.notify();
+                    return;
+                }
+            }
+            Protocol::Moonraker | Protocol::Prusalink => {
+                let trusted_lan = form.protocol == Protocol::Moonraker && form.trusted_lan;
                 let key = value(&form.api_key);
                 let trimmed = key.trim();
                 if trimmed.contains('•') {
@@ -300,18 +319,8 @@ impl MakerCalcGpuiApp {
                     cx.notify();
                     return;
                 }
-                let api_key = if form.editing.is_some() {
-                    if form.trusted_lan || trimmed.is_empty() {
-                        None
-                    } else {
-                        Some(trimmed.to_owned())
-                    }
-                } else {
-                    (!form.trusted_lan)
-                        .then(|| trimmed.to_owned())
-                        .filter(|k| !k.is_empty())
-                };
-                (form.trusted_lan, api_key)
+                let api_key = (!trusted_lan && !trimmed.is_empty()).then(|| trimmed.to_owned());
+                (trusted_lan, api_key)
             }
             Protocol::Flashforge | Protocol::Bambulab => {
                 let serial = value(&form.serial_number);
@@ -490,7 +499,9 @@ impl MakerCalcGpuiApp {
         let remote_supported = form
             .editing
             .and_then(|id| self.printers.get(&id))
-            .is_some_and(|printer| printer.state.controls.remote);
+            .is_some_and(|printer| {
+                printer.connection_view.protocol == form.protocol && printer.state.controls.remote
+            });
         let searching = finder.as_ref().is_some_and(|finder| !finder.confirming);
         let search_panel = searching.then(|| self.render_finder(finder.as_deref(), cx));
         let title = if searching {
@@ -506,182 +517,20 @@ impl MakerCalcGpuiApp {
             Protocol::Moonraker => 0,
             Protocol::Flashforge => 1,
             Protocol::Bambulab => 2,
+            Protocol::Prusalink => 3,
         };
-        let protocol_options = ["Moonraker / Klipper", "FlashForge", "Bambu Lab"]
-            .into_iter()
-            .enumerate()
-            .map(|(index, label)| Radio::new(index).label(label));
-        let code_label = if form.protocol == Protocol::Bambulab {
-            t!("printers.form.access_code.label")
-        } else {
-            t!("printers.form.check_code.label")
-        }
-        .into_owned();
+        let protocol_options = [
+            "Moonraker / Klipper",
+            "FlashForge",
+            "Bambu Lab",
+            "PrusaLink",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, label)| Radio::new(index).label(label));
         let is_discovered = form.discovered.is_some();
         let destination_locked = self.mutation_pending || is_discovered;
-        let credentials = if form.protocol != Protocol::Moonraker {
-            v_flex()
-                .gap_3()
-                .when(form.credential_rejected, |col| {
-                    col.child(super::feedback::error_alert(
-                        "printer-credentials-rejected",
-                        &t!("printers.form.credentials.rejected_help"),
-                        cx,
-                    ))
-                })
-                .when(
-                    !form.credential_rejected
-                        && form.credential_status == CredentialStatus::Configured,
-                    |col| {
-                        col.child(
-                            super::components::field::description(cx)
-                                .child(t!("printers.form.credentials.saved_help")),
-                        )
-                    },
-                )
-                .child(
-                    Field::new("field-printer-serial")
-                        .focus(form.serial_number.focus_handle(cx))
-                        .disabled(self.mutation_pending)
-                        .label(t!("printers.form.serial.label").into_owned())
-                        .child(
-                            Input::new(&form.serial_number)
-                                .id("printer-form-serial")
-                                .aria_label(t!("printers.form.serial.label").into_owned())
-                                .disabled(self.mutation_pending),
-                        ),
-                )
-                .child(
-                    Field::new("field-printer-check-code")
-                        .focus(form.check_code.focus_handle(cx))
-                        .disabled(self.mutation_pending)
-                        .label(code_label.clone())
-                        .child(
-                            Input::new(&form.check_code)
-                                .id("printer-form-check-code")
-                                .aria_label(code_label)
-                                .disabled(self.mutation_pending),
-                        ),
-                )
-                .into_any_element()
-        } else {
-            v_flex()
-                .gap_3()
-                .child(
-                    Checkbox::new("printer-tls")
-                        .label(t!("printers.form.tls").into_owned())
-                        .checked(form.tls)
-                        .disabled(destination_locked)
-                        .on_change(cx.listener(|app, value, _, cx| {
-                            if let Some(form) = app.printer_form.as_mut() {
-                                form.tls = *value;
-                            }
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Field::new("field-trusted-lan").child(
-                        Checkbox::new("trusted-lan")
-                            .label(t!("printers.form.trusted_lan").into_owned())
-                            .checked(form.trusted_lan)
-                            .disabled(self.mutation_pending)
-                            .on_change(cx.listener(|app, value, _, cx| {
-                                if let Some(form) = app.printer_form.as_mut() {
-                                    form.trusted_lan = *value;
-                                    cx.notify();
-                                }
-                            })),
-                    ),
-                )
-                .when(form.trusted_lan, |fields| {
-                    fields.child(
-                        super::components::field::description(cx)
-                            .text_color(
-                                if editing && form.credential_status == CredentialStatus::Configured
-                                {
-                                    cx.theme().yellow
-                                } else {
-                                    cx.theme().muted_foreground
-                                },
-                            )
-                            .child(
-                                if editing && form.credential_status == CredentialStatus::Configured
-                                {
-                                    t!("printers.form.trusted_lan_remove").into_owned()
-                                } else {
-                                    t!("printers.form.trusted_lan_help").into_owned()
-                                },
-                            ),
-                    )
-                })
-                .when(!form.trusted_lan, |fields| {
-                    fields
-                        .when(form.credential_rejected, |col| {
-                            col.child(super::feedback::error_alert(
-                                "printer-api-rejected",
-                                &t!("printers.form.api.rejected_help"),
-                                cx,
-                            ))
-                        })
-                        .when(
-                            !form.credential_rejected
-                                && form.credential_status == CredentialStatus::Configured,
-                            |col| {
-                                col.child(
-                                    super::components::field::description(cx)
-                                        .child(t!("printers.form.api.saved_help")),
-                                )
-                            },
-                        )
-                        .child(
-                            Field::new("field-printer-api-key")
-                                .focus(form.api_key.focus_handle(cx))
-                                .disabled(self.mutation_pending)
-                                .label(t!("printers.form.api.label").into_owned())
-                                .child(
-                                    Input::new(&form.api_key)
-                                        .id("printer-form-api-key")
-                                        .aria_label(t!("printers.form.api.label").into_owned())
-                                        .disabled(self.mutation_pending),
-                                ),
-                        )
-                })
-                .child(
-                    Field::new("field-printer-build-area-light")
-                        .focus(form.build_area_light.focus_handle(cx))
-                        .disabled(self.mutation_pending)
-                        .label(t!("printers.form.light_area.label").into_owned())
-                        .child(
-                            Input::new(&form.build_area_light)
-                                .aria_label(t!("printers.form.light_area.label").into_owned())
-                                .id("printer-build-area-light")
-                                .disabled(self.mutation_pending)
-                                .suffix(light_binding_help(
-                                    "build-area-light-help",
-                                    t!("printers.form.light_area.label").into_owned(),
-                                    "output_pin caselight",
-                                )),
-                        ),
-                )
-                .child(
-                    Field::new("field-printer-toolhead-light")
-                        .focus(form.toolhead_light.focus_handle(cx))
-                        .disabled(self.mutation_pending)
-                        .label(t!("printers.form.light_toolhead.label").into_owned())
-                        .child(
-                            Input::new(&form.toolhead_light)
-                                .aria_label(t!("printers.form.light_toolhead.label").into_owned())
-                                .id("printer-toolhead-light")
-                                .disabled(self.mutation_pending)
-                                .suffix(light_binding_help(
-                                    "toolhead-light-help",
-                                    t!("printers.form.light_toolhead.label").into_owned(),
-                                    "output_pin toolhead",
-                                )),
-                        ),
-                )
-                .into_any_element()
-        };
+        let credentials = self.render_credentials(form, destination_locked, cx);
 
         Some(
             backdrop(

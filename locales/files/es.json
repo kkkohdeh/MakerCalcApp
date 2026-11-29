@@ -32,21 +32,27 @@
       }
     },
     "list": {
-      "title": "G-codes en la impresora",
+      "title": "Archivos de impresión en la impresora",
       "summary": "%{count} de %{total} archivos"
     },
     "actions": {
-      "upload_gcode": "Subir G-code",
+      "upload_files": "Subir archivo",
       "print_file": "Imprimir este archivo"
     },
+    "delete": {
+      "title": "Eliminar archivo de impresión",
+      "description": "¿Eliminar %{name} de la impresora?"
+    },
     "upload": {
-      "select_file": "Selecciona un G-code",
-      "drop_title": "Suelta tu G-code aquí",
+      "filter": "Archivos de impresión",
+      "select_file": "Selecciona un archivo de impresión",
+      "drop_title": "Suelta el archivo de impresión aquí",
       "drop_description": "Subir a %{printer} · Un archivo por vez",
-      "drop_invalid": "Suelta un archivo .gcode o .g",
+      "drop_invalid": "Suelta un archivo de impresión compatible",
       "drop_hint": "Confirmarás antes de subirlo",
       "error": {
         "title": "No se pudo preparar la subida",
+        "unsupported_format": "La impresora no admite este formato",
         "invalid_name": "El nombre del archivo no es válido",
         "unreadable": "No se pudo leer el archivo local",
         "invalid_size": "Elige un G-code no vacío de hasta 256 MiB",
@@ -72,6 +78,9 @@
         "size": "Tamaño"
       },
       "slicing": {
+        "planned_nozzle": "Boquilla prevista",
+        "planned_bed": "Cama prevista",
+        "material_channel": "Material %{number}",
         "title": "Laminación",
         "duration": "Duración",
         "filament": "Filamento",
@@ -95,6 +104,7 @@
     "print": {
       "disabled": {
         "prefix": "No disponible: %{reason}",
+        "unsupported": "La impresora no admite iniciar este archivo desde la app.",
         "no_file": "Selecciona un archivo de la lista para imprimir",
         "disconnected": "Impresora desconectada",
         "telemetry_waiting": "Esperando telemetría de la impresora",

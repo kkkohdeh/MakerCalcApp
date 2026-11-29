@@ -32,21 +32,27 @@
       }
     },
     "list": {
-      "title": "G-codes on printer",
+      "title": "Print files on printer",
       "summary": "%{count} of %{total} files"
     },
     "actions": {
-      "upload_gcode": "Upload G-code",
+      "upload_files": "Upload file",
       "print_file": "Print this file"
     },
+    "delete": {
+      "title": "Delete print file",
+      "description": "Delete %{name} from the printer?"
+    },
     "upload": {
-      "select_file": "Select a G-code",
-      "drop_title": "Drop your G-code here",
+      "filter": "Print files",
+      "select_file": "Select a print file",
+      "drop_title": "Drop your print file here",
       "drop_description": "Upload to %{printer} · One file at a time",
-      "drop_invalid": "Drop one .gcode or .g file",
+      "drop_invalid": "Drop one supported print file",
       "drop_hint": "You will confirm before uploading",
       "error": {
         "title": "Could not prepare upload",
+        "unsupported_format": "The printer does not accept this file format",
         "invalid_name": "File name is invalid",
         "unreadable": "Could not read the local file",
         "invalid_size": "Choose a non-empty G-code file up to 256 MiB",
@@ -72,6 +78,9 @@
         "size": "Size"
       },
       "slicing": {
+        "planned_nozzle": "Planned nozzle",
+        "planned_bed": "Planned bed",
+        "material_channel": "Material %{number}",
         "title": "Slicing",
         "duration": "Duration",
         "filament": "Filament",
@@ -95,6 +104,7 @@
     "print": {
       "disabled": {
         "prefix": "Unavailable: %{reason}",
+        "unsupported": "The printer does not support starting this file from the app.",
         "no_file": "Select a file from the list to print",
         "disconnected": "Printer disconnected",
         "telemetry_waiting": "Waiting for printer telemetry",

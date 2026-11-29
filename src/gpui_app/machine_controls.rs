@@ -30,12 +30,13 @@ mod motion;
 mod toolbar;
 
 use editor_fields::{fan_hint, fan_reading, speed_field, z_offset_field};
-use intent::{action, control_device, fan_range};
+use intent::{action, control_device, fan_range, observed_flow};
 use toolbar::{localized_decimal, physical_block_message};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Control {
     Speed,
+    Flow([u16; 2]),
     ZOffset,
     Fan(ResourceId),
     FanEnabled(ResourceId, bool),
@@ -80,6 +81,18 @@ fn choices(printer: &PrinterEntry) -> Vec<Choice> {
     };
     if speed_range(printer).is_some() || machine.print_speed_profiles.is_some() {
         add("speed", K::SetPrintSpeedOverride, Control::Speed, None);
+    }
+    if let Some(range @ [min, max]) = machine.flow_override_range_pct
+        && min > 0
+        && min < max
+        && let Some(current) = observed_flow(printer)
+    {
+        add(
+            "flow",
+            K::SetFlowOverride,
+            Control::Flow(range),
+            Some(format!("{current:.0}")),
+        );
     }
     if z_offset_range(machine).is_some() {
         add(
@@ -323,11 +336,13 @@ fn availability(
             return Err(ControlError::InvalidState);
         }
     }
-    if matches!(control, Control::Speed | Control::ZOffset | Control::Fan(_))
-        && !printer
-            .detail_state
-            .machine
-            .allows_print_adjustment(printer.state.telemetry.print_state)
+    if matches!(
+        control,
+        Control::Speed | Control::Flow(_) | Control::ZOffset | Control::Fan(_)
+    ) && !printer
+        .detail_state
+        .machine
+        .allows_print_adjustment(printer.state.telemetry.print_state)
     {
         return Err(ControlError::InvalidState);
     }
@@ -337,6 +352,7 @@ fn availability(
 fn label(key: &str) -> String {
     match key {
         "speed" => t!("printers.controls.speed"),
+        "flow" => t!("printers.controls.flow"),
         "z_offset" => t!("printers.controls.z_offset"),
         "home" => t!("printers.controls.home"),
         "clear_plate" => t!("printers.controls.clear_plate"),
@@ -540,6 +556,7 @@ impl MakerCalcGpuiApp {
         };
         let job = match choice.control {
             Control::Speed
+            | Control::Flow(_)
             | Control::ZOffset
             | Control::AutoShutdown(_)
             | Control::Name
@@ -679,73 +696,6 @@ impl MakerCalcGpuiApp {
         );
     }
 
-    fn track_machine_request(
-        &mut self,
-        id: LocalPrinterId,
-        session: u64,
-        epoch: u64,
-        action: MachineAction,
-        receiver: tokio::sync::oneshot::Receiver<ControlResult>,
-        cx: &mut Context<Self>,
-    ) {
-        let is_motion = matches!(
-            action,
-            MachineAction::DisableMotors
-                | MachineAction::HomeAxes { .. }
-                | MachineAction::MoveAxisRelative { .. }
-        );
-        if is_motion {
-            self.machine_controls.motion.feedback = Some(motion::Feedback {
-                printer: id,
-                session,
-                epoch,
-                action,
-                result: None,
-            });
-        }
-        let task = cx.spawn(async move |app, cx| {
-            let result = receiver.await.unwrap_or(ControlResult::Unknown);
-            let _ = app.update(cx, |app, cx| {
-                app.machine_controls.finish(id, session, epoch);
-                app.finish_extrusion(id, session, epoch, result, cx);
-                if !app.printers.get(&id).is_some_and(|p| {
-                    p.session_generation == session && p.state.connection_epoch == epoch
-                }) {
-                    return;
-                }
-                if is_motion
-                    && let Some(feedback) = &mut app.machine_controls.motion.feedback
-                    && feedback.printer == id
-                    && feedback.session == session
-                    && feedback.epoch == epoch
-                {
-                    feedback.result = Some(result);
-                    cx.notify();
-                    return;
-                }
-                let (tone, message) = match result {
-                    ControlResult::Accepted => (
-                        ToastKind::Info,
-                        t!("printers.controls.accepted").into_owned(),
-                    ),
-                    ControlResult::Unknown => (
-                        ToastKind::Warning,
-                        t!("printers.controls.uncertain").into_owned(),
-                    ),
-                    ControlResult::Rejected(error) => {
-                        (ToastKind::Error, machine_result_message(error))
-                    }
-                };
-                app.push_toast(tone, message, None, cx);
-                cx.notify();
-            });
-        });
-        self.machine_controls
-            .tasks
-            .insert(id, (session, epoch, task));
-        cx.notify();
-    }
-
     pub(super) fn sync_machine_controls(&mut self) {
         self.sync_extrusion();
         self.machine_controls.tasks.retain(|id, (s, e, _)| {
@@ -862,7 +812,10 @@ impl MakerCalcGpuiApp {
                     })
                     .aria_label(if auto_shutdown {
                         t!("printers.controls.auto_shutdown_seconds").into_owned()
-                    } else if printer_name || editor.fan_range.is_some() {
+                    } else if printer_name
+                        || editor.fan_range.is_some()
+                        || matches!(editor.choice.control, Control::Flow(_))
+                    {
                         editor.choice.label.clone()
                     } else {
                         t!("printers.controls.value").into_owned()

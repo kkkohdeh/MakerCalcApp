@@ -1646,6 +1646,7 @@ async fn run_detail_handler(
                 {
                     current_state.live = live;
                     current_state.capabilities.material_station = station_support;
+                    current_state.capabilities.start_with_material_station = station_support == Support::Available;
                     current_state.revision = current_state.revision.saturating_add(1);
                     let _ = detail_io.state.send_replace(Arc::new(current_state.clone()));
                 }
@@ -1731,8 +1732,9 @@ async fn run_detail_handler(
                     current_state = DetailState::empty(1);
                     current_state.capabilities.files = Support::Available;
                     current_state.capabilities.history = history_support;
-                    current_state.capabilities.material_station =
-                        material_station_support(&state_receiver.borrow());
+                    let station_support = material_station_support(&state_receiver.borrow());
+                    current_state.capabilities.material_station = station_support;
+                    current_state.capabilities.start_with_material_station = station_support == Support::Available;
                     current_state.history_totals = history_totals;
                     machine.invalidate();
                     catalog.clear();
@@ -2155,7 +2157,7 @@ async fn run_detail_handler(
                         stops.send_printer_request(&mut operation_io, &state_receiver, &mut shutdown, request, kind).await;
                     }
 
-                    PrinterAction::UploadGcode { source, destination } => {
+                    PrinterAction::UploadFile { source, destination } => {
                         upload_flashforge_gcode(
                             &client,
                             &host,
@@ -2170,7 +2172,7 @@ async fn run_detail_handler(
 
                         if matches!(
                             &*operation_io.state.borrow(),
-                            OperationState::Accepted(PrinterActionKind::UploadGcode)
+                            OperationState::Accepted(PrinterActionKind::UploadFile)
                         ) {
                             refresh_file_list(
                                 &client,
@@ -2285,7 +2287,7 @@ async fn upload_flashforge_gcode(
         Ok(len) => len,
         Err(err) => {
             let _ = operation_io.state.send_replace(OperationState::Rejected {
-                action: PrinterActionKind::UploadGcode,
+                action: PrinterActionKind::UploadFile,
                 message: err.to_string(),
             });
             return;
@@ -2294,13 +2296,13 @@ async fn upload_flashforge_gcode(
 
     let _ = operation_io
         .state
-        .send_replace(OperationState::Sending(PrinterActionKind::UploadGcode));
+        .send_replace(OperationState::Sending(PrinterActionKind::UploadFile));
 
     let file = match tokio::fs::File::open(source).await {
         Ok(f) => f,
         Err(e) => {
             let _ = operation_io.state.send_replace(OperationState::Rejected {
-                action: PrinterActionKind::UploadGcode,
+                action: PrinterActionKind::UploadFile,
                 message: crate::i18n::t!("files.flashforge.open_local", error = e).into_owned(),
             });
             return;
@@ -2316,7 +2318,7 @@ async fn upload_flashforge_gcode(
         Ok(p) => p,
         Err(e) => {
             let _ = operation_io.state.send_replace(OperationState::Rejected {
-                action: PrinterActionKind::UploadGcode,
+                action: PrinterActionKind::UploadFile,
                 message: crate::i18n::t!("files.flashforge.prepare_multipart", error = e)
                     .into_owned(),
             });
@@ -2341,7 +2343,7 @@ async fn upload_flashforge_gcode(
         .multipart(form)
         .timeout(Duration::from_secs(180));
 
-    let result = flashforge_operation_result(req, PrinterActionKind::UploadGcode).await;
+    let result = flashforge_operation_result(req, PrinterActionKind::UploadFile).await;
     let _ = operation_io.state.send_replace(result);
 }
 

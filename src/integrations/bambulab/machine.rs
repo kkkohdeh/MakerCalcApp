@@ -183,12 +183,15 @@ impl Projection {
             .collect();
         state.capabilities = Capabilities {
             files: Support::Unavailable,
+            start_print: Support::Unavailable,
+            upload_files: crate::shared::workspace::FileUploadSupport::Unavailable,
             history: Support::Unavailable,
             queue: Support::Unavailable,
             cameras: Support::Unavailable,
             power: Support::Unavailable,
             lighting: Support::Unavailable,
             sensors: Support::Unavailable,
+            start_with_material_station: false,
             material_station: match observation.material_station_available {
                 Some(true) => Support::Available,
                 Some(false) => Support::Unavailable,

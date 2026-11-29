@@ -310,6 +310,9 @@ pub(crate) async fn verify_discovered_printer(
         Protocol::Bambulab => {
             return Err(crate::i18n::t!("printers.form.errors.bambulab_manual").into_owned());
         }
+        Protocol::Prusalink => {
+            return Err(crate::i18n::t!("printers.prusalink.manual").into_owned());
+        }
     };
     let response = request
         .send()
@@ -322,7 +325,7 @@ pub(crate) async fn verify_discovered_printer(
     let valid = match candidate.protocol {
         Protocol::Moonraker => crate::integrations::moonraker::adapter::verify_response(&body),
         Protocol::Flashforge => crate::integrations::flashforge::verify_response(&body),
-        Protocol::Bambulab => false,
+        Protocol::Bambulab | Protocol::Prusalink => false,
     };
     if valid {
         Ok(())
@@ -594,7 +597,7 @@ impl EdgeActor {
             Protocol::Flashforge | Protocol::Bambulab
         ) {
             initial_state.history_capture = Some(history.capture(cloud_id));
-        } else {
+        } else if printer.connection.protocol == Protocol::Moonraker {
             initial_state.native_history = Some(crate::history::NativeHistory {
                 handle: history,
                 printer_id: cloud_id,
@@ -604,12 +607,15 @@ impl EdgeActor {
             Ok(api_key) => api_key,
             Err(error) => {
                 let _ = initial_state.set_connection(LanConnection::NeedsCredentials);
-                let _ = initial_state.record_error("No se pudo descifrar la credencial Moonraker");
+                let _ = initial_state.record_error("No se pudo descifrar la credencial");
                 self.emit(format!("{}: {error}", printer.name));
                 None
             }
         };
-        if printer.connection.protocol == Protocol::Bambulab {
+        if matches!(
+            printer.connection.protocol,
+            Protocol::Bambulab | Protocol::Prusalink
+        ) {
             initial_state.controls = Default::default();
         }
         let (driver_shutdown_sender, driver_shutdown) = watch::channel(false);
@@ -650,6 +656,29 @@ impl EdgeActor {
                         detail_io,
                         operation_io,
                         thumbnail_io,
+                    ))
+            }
+            Protocol::Prusalink => {
+                use crate::shared::workspace::{DetailState, Support};
+                let mut detail = DetailState::empty(generation);
+                detail.capabilities.start_print = Support::Unavailable;
+                detail.capabilities.upload_files =
+                    crate::shared::workspace::FileUploadSupport::Unavailable;
+                detail_io.state.send_replace(Arc::new(detail));
+                operation_io
+                    .state
+                    .send_replace(crate::shared::workspace::OperationState::ReadOnly);
+                self.runtime
+                    .spawn(crate::integrations::prusalink::run_driver(
+                        printer.connection.host,
+                        printer.connection.port,
+                        api_key,
+                        state_sender,
+                        driver_shutdown,
+                        detail_io,
+                        operation_io,
+                        thumbnail_io,
+                        camera_io,
                     ))
             }
             Protocol::Moonraker => {
@@ -748,7 +777,14 @@ impl EdgeActor {
                 .ok()
                 .flatten();
             let device = cloud_device_metadata(printer, decrypted_auth.as_deref());
-            let credential_status = if decrypted_auth.is_some() {
+            let credential_status = if printer.connection.protocol == Protocol::Prusalink
+                && decrypted_auth
+                    .as_deref()
+                    .and_then(crate::config::prusalink_digest_credentials)
+                    .is_some()
+            {
+                crate::shared::printer::CredentialStatus::Digest
+            } else if decrypted_auth.is_some() {
                 crate::shared::printer::CredentialStatus::Configured
             } else {
                 crate::shared::printer::CredentialStatus::None

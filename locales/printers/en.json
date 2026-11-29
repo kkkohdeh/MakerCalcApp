@@ -72,7 +72,7 @@
       "cancel": "cancel print",
       "temperature": "change temperature",
       "light": "change light",
-      "upload": "upload G-code",
+      "upload": "upload a file",
       "machine_control": "control printer",
       "machine_control_rejected": "The control could not be applied. Check the printer state before trying again.",
       "busy_control": "Another printer operation is in progress.",
@@ -394,7 +394,7 @@
       "upload": {
         "sending": "Uploading G-code file",
         "error": "Could not upload the file",
-        "title": "Upload G-code",
+        "title": "upload a file",
         "action": "Upload file"
       },
       "this_printer": "this printer"
@@ -562,6 +562,15 @@
       "supply_active": "Active: %{value}",
       "technical_details": "Technical details",
       "technical": {
+        "file_transfer": "File transfer",
+        "transfer_progress": "Transfer progress",
+        "transfer_elapsed": "Transfer time",
+        "transferred_bytes": "Data transferred",
+        "filament_change_in": "Filament change in",
+        "estimate_uncertain": "Approximate remaining time",
+        "work_x": "Work position X",
+        "work_y": "Work position Y",
+        "work_z": "Work position Z",
         "positions_modes": "Positions and modes",
         "speeds_factors": "Speeds and factors",
         "current_temperature": "Current",
@@ -594,6 +603,7 @@
       "reported_name": "Printer-reported name",
       "activity": "Machine activity",
       "enclosure_closed": "Enclosure closed",
+      "material_station": "Material station",
       "material_station_slots": "Material station positions",
       "printer_issue": "Printer issue",
       "operation_step": "Operation step",
@@ -641,6 +651,7 @@
     },
     "controls": {
       "speed": "Print speed (%)",
+      "flow": "Print flow (%)",
       "speed_profile": "%{profile} (%{percent}%)",
       "speed_profile_current": "Print speed · %{profile}",
       "speed_profile_running": "Available while printing.",
@@ -744,6 +755,25 @@
       "flow_calibration": "Calibrate flow before printing",
       "timelapse": "Record timelapse",
       "unsupported": "The printer does not advertise the requested print option."
+    },
+    "prusalink": {
+        "ambient_sensor": "Ambient sensor",
+        "cpu_sensor": "CPU sensor",
+        "digest": "Use HTTP Digest",
+        "username": "Username",
+        "password": "Password",
+        "digest_required": "Enter a valid PrusaLink username and password.",
+        "saved_digest": "Saved credentials. Leave both fields empty to keep them.",
+        "control_unavailable": "This action is unavailable for the current job.",
+        "control_rejected": "The printer rejected the command.",
+        "needs_attention": "Printer needs attention",
+        "hotend_fan": "Hotend cooling fan",
+        "key_label": "PrusaLink API key",
+        "key_placeholder": "Required API key",
+        "credentials": "PrusaLink rejected the credentials. Check the authentication method and saved credentials.",
+        "unreachable": "Could not reach PrusaLink.",
+        "invalid_response": "PrusaLink returned an invalid response.",
+        "manual": "Add PrusaLink printers from the manual form."
     },
     "bambulab": {
       "errors": {

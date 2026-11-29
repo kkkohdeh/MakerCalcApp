@@ -149,7 +149,23 @@ fn inspect_gcode_footer(content: &str) -> GcodeFacts {
     facts
 }
 
-fn fill_missing(target: &mut GcodeFacts, source: GcodeFacts) {
+pub(crate) fn fill_missing(target: &mut GcodeFacts, source: GcodeFacts) {
+    target.slicer_version = target.slicer_version.take().or(source.slicer_version);
+    if target.material_channels.is_empty() {
+        target.material_channels = source.material_channels;
+    }
+    target.print.nozzle_diameter_mm = target
+        .print
+        .nozzle_diameter_mm
+        .or(source.print.nozzle_diameter_mm);
+    target.print.first_layer_height_mm = target
+        .print
+        .first_layer_height_mm
+        .or(source.print.first_layer_height_mm);
+    target.print.chamber_temperature_c = target
+        .print
+        .chamber_temperature_c
+        .or(source.print.chamber_temperature_c);
     target.slicer = target.slicer.take().or(source.slicer);
     target.filament.material = target.filament.material.take().or(source.filament.material);
     target.filament.profile_name = target

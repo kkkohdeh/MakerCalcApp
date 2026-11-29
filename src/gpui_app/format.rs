@@ -191,7 +191,7 @@ pub(super) fn action_label(action: crate::shared::workspace::PrinterActionKind) 
         PrinterActionKind::CancelPrint => t!("printers.actions.cancel").into_owned(),
         PrinterActionKind::SetTemperature => t!("printers.actions.temperature").into_owned(),
         PrinterActionKind::SetLight => t!("printers.actions.light").into_owned(),
-        PrinterActionKind::UploadGcode => t!("printers.actions.upload").into_owned(),
+        PrinterActionKind::UploadFile => t!("printers.actions.upload").into_owned(),
         PrinterActionKind::MachineControl => t!("printers.actions.machine_control").into_owned(),
     }
 }

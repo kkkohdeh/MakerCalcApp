@@ -35,6 +35,7 @@ pub(crate) struct PrinterState {
     pub(crate) last_valid_at: Option<Instant>,
     pub(crate) revision: u64,
     pub(crate) job_generation: u64,
+    observed_job_id: Option<u64>,
     pub(crate) connection_epoch: u64,
     pub(crate) controls: crate::shared::workspace::PrinterControls,
     pub(crate) remote_physical: Option<tokio::sync::watch::Receiver<bool>>,
@@ -223,6 +224,10 @@ impl Snapshot {
 }
 
 impl PrinterState {
+    pub(crate) fn observed_job_id(&self) -> Option<u64> {
+        self.observed_job_id
+    }
+
     pub(crate) fn permits_print_control(
         &self,
         kind: crate::shared::workspace::PrinterActionKind,
@@ -261,6 +266,7 @@ impl PrinterState {
             last_valid_at: None,
             revision: 0,
             job_generation: 0,
+            observed_job_id: None,
             connection_epoch: 0,
             controls: crate::shared::workspace::PrinterControls::STANDARD,
             remote_physical: None,
@@ -275,6 +281,15 @@ impl PrinterState {
         snapshot: Snapshot,
         received_at: Instant,
     ) -> Result<(), ValidationError> {
+        self.publish_snapshot_with_job(snapshot, received_at, None)
+    }
+
+    pub(crate) fn publish_snapshot_with_job(
+        &mut self,
+        snapshot: Snapshot,
+        received_at: Instant,
+        job_id: Option<u64>,
+    ) -> Result<(), ValidationError> {
         let snapshot = snapshot.sanitized().inspect_err(|error| {
             crate::diagnostics::log(
                 crate::diagnostics::LogEvent::new(
@@ -287,15 +302,19 @@ impl PrinterState {
                 .detail(error.to_string()),
             );
         })?;
-        let job_generation = if matches!(
+        let active = matches!(
             snapshot.status,
             Some(PrintStatus::Printing | PrintStatus::Paused)
-        ) && self
-            .telemetry
-            .current_job
-            .as_ref()
-            .is_none_or(|job| job.print_name != snapshot.filename)
-        {
+        );
+        let changed_job = job_id.is_some() && job_id != self.observed_job_id;
+        let new_execution = self.telemetry.current_job.as_ref().is_none_or(|job| {
+            if job_id.is_some() || self.observed_job_id.is_some() {
+                changed_job
+            } else {
+                job.print_name != snapshot.filename
+            }
+        });
+        let job_generation = if active && new_execution {
             self.job_generation
                 .checked_add(1)
                 .ok_or(ValidationError::RevisionExhausted)?
@@ -307,6 +326,14 @@ impl PrinterState {
             .checked_add(1)
             .ok_or(ValidationError::RevisionExhausted)?;
         self.job_generation = job_generation;
+        if changed_job {
+            self.telemetry.current_job = None;
+        }
+        self.observed_job_id = if snapshot.status == Some(PrintStatus::Idle) {
+            None
+        } else {
+            job_id.or(self.observed_job_id)
+        };
         self.telemetry.observe(&snapshot);
         if let Some(notifications) = &self.notifications {
             notifications.observe(&snapshot, received_at);
@@ -334,6 +361,7 @@ impl PrinterState {
             let was_connected = self.connection == LanConnection::Connected;
             self.connection = connection;
             if connection != LanConnection::Connected {
+                self.observed_job_id = None;
                 if let Some(notifications) = &self.notifications {
                     notifications.disconnected(Instant::now());
                 }

@@ -190,6 +190,7 @@ pub(crate) struct MakerCalcGpuiApp {
     pub(super) print_countdown: Option<u8>,
     pub(super) print_countdown_task: Option<Task<()>>,
     pub(super) pending_delete: Option<LocalPrinterId>,
+    pending_file_delete: Option<files::PendingFileDelete>,
     pub(in crate::gpui_app) pending_upload: Option<confirmations::PendingUpload>,
     pub(super) file_picker_open: bool,
     pub(super) diagnostics: VecDeque<String>,
@@ -247,6 +248,7 @@ impl Render for MakerCalcGpuiApp {
         // Actions clear immediately; the exit animation retains no executable controls.
         if self.pending_upload.is_some()
             || self.pending_delete.is_some()
+            || self.pending_file_delete.is_some()
             || self.pending_print.is_some()
             || self.pending_print_control.is_some()
         {
@@ -255,6 +257,7 @@ impl Render for MakerCalcGpuiApp {
         let confirmations = [
             self.render_upload_confirmation(window, cx),
             self.render_delete_confirmation(window, cx),
+            self.render_file_delete(window, cx),
             self.render_start_print_confirmation(window, cx),
             self.render_print_control_confirmation(window, cx),
         ]

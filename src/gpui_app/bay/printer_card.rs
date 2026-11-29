@@ -424,6 +424,7 @@ fn footer(printer: &PrinterEntry, cx: &App) -> Div {
         Protocol::Moonraker => "Klipper",
         Protocol::Flashforge => "FlashForge",
         Protocol::Bambulab => "Bambu Lab",
+        Protocol::Prusalink => "PrusaLink",
     };
     let protocol_port = t!(
         "printers.bay.protocol_port",

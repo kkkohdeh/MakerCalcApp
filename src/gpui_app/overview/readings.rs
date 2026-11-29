@@ -26,6 +26,7 @@ pub(in crate::gpui_app) enum Group {
     Motor,
     Peripherals,
     Execution,
+    Transfer,
     Queue,
     Objects,
     Controller,
@@ -44,7 +45,7 @@ impl Group {
             Self::Probe => 33,
             Self::Motor => 32,
             Self::Peripherals => 31,
-            Self::Execution => 30,
+            Self::Execution | Self::Transfer => 30,
             Self::Queue => 29,
             Self::Objects => 28,
             Self::Controller => 27,
@@ -65,6 +66,7 @@ impl Group {
             Self::Motor => "printers.overview.motor",
             Self::Peripherals => "printers.overview.peripherals",
             Self::Execution => "printers.overview.execution",
+            Self::Transfer => "printers.overview.technical.file_transfer",
             Self::Queue => "printers.overview.queue",
             Self::Objects => "printers.overview.objects",
             Self::Controller => "printers.overview.controller",
@@ -279,6 +281,7 @@ fn reading_fields(readings: &MachineReadings) -> Vec<Field<'_>> {
     if let Some(MotionSettings {
         commanded_position_mm,
         work_position_mm,
+        work_position_axes_mm,
         origin_offset_mm,
         travel_min_mm,
         travel_max_mm,
@@ -305,6 +308,22 @@ fn reading_fields(readings: &MachineReadings) -> Vec<Field<'_>> {
             "printers.overview.work_position",
             (*work_position_mm).map(Value::Xyz),
         );
+        if let Some(axes) = work_position_axes_mm {
+            for (key, axis) in [
+                "printers.overview.technical.work_x",
+                "printers.overview.technical.work_y",
+                "printers.overview.technical.work_z",
+            ]
+            .into_iter()
+            .zip(axes)
+            {
+                push(
+                    &mut rows,
+                    key,
+                    axis.map(|value| Value::Number(value, Unit::Mm)),
+                );
+            }
+        }
         push(
             &mut rows,
             "printers.overview.origin_offset",
@@ -707,6 +726,7 @@ pub(super) fn cards(printer: &PrinterEntry) -> Vec<Card<'_>> {
         }
     }
     let mut cards = Vec::new();
+    sections::append_job_fields(detail, &mut groups);
     for (group, fields) in groups {
         if !fields.is_empty() {
             cards.push(Card {

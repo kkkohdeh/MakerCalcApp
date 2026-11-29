@@ -1,3 +1,4 @@
+use super::{Context, ControlResult, LocalPrinterId, ToastKind, machine_result_message, motion, t};
 use super::{Control, PrinterEntry};
 use crate::shared::control::{Axis, ControlError, MachineAction};
 use crate::shared::workspace::{Device, ResourceId};
@@ -14,6 +15,18 @@ pub(super) fn control_device(printer: &PrinterEntry, id: ResourceId) -> Option<&
         .devices
         .iter()
         .find(|device| device.id == id)
+}
+
+pub(super) fn observed_flow(printer: &PrinterEntry) -> Option<f64> {
+    printer
+        .detail_state
+        .devices
+        .iter()
+        .filter(|device| {
+            device.motion_source == Some(crate::shared::machine::MotionSource::CommandInterpreter)
+        })
+        .find_map(|device| device.readings.motion.as_ref()?.flow_override_pct)
+        .filter(|value| value.is_finite())
 }
 
 pub(super) fn parse_decimal(value: &str) -> Result<f64, ControlError> {
@@ -46,6 +59,13 @@ pub(super) fn action(
                 return Err(ControlError::InvalidData);
             }
             MachineAction::SetPrintSpeedOverride { percent }
+        }
+        Control::Flow([min, max]) => {
+            let percent = integer()?;
+            if !(min..=max).contains(&percent) {
+                return Err(ControlError::InvalidData);
+            }
+            MachineAction::SetFlowOverride { percent }
         }
         Control::ZOffset => {
             let offset_mm = parse_decimal(value)?;
@@ -120,4 +140,90 @@ pub(super) fn action(
     };
     action.validate()?;
     Ok(action)
+}
+
+impl super::MakerCalcGpuiApp {
+    pub(in crate::gpui_app) fn track_machine_request(
+        &mut self,
+        id: LocalPrinterId,
+        session: u64,
+        epoch: u64,
+        action: MachineAction,
+        receiver: tokio::sync::oneshot::Receiver<ControlResult>,
+        cx: &mut Context<Self>,
+    ) {
+        let deleted_file = match &action {
+            MachineAction::DeleteFile { file_id } => Some(*file_id),
+            _ => None,
+        };
+        let is_motion = matches!(
+            action,
+            MachineAction::DisableMotors
+                | MachineAction::HomeAxes { .. }
+                | MachineAction::MoveAxisRelative { .. }
+        );
+        if is_motion {
+            self.machine_controls.motion.feedback = Some(motion::Feedback {
+                printer: id,
+                session,
+                epoch,
+                action,
+                result: None,
+            });
+        }
+        let task = cx.spawn(async move |app, cx| {
+            let result = receiver.await.unwrap_or(ControlResult::Unknown);
+            let _ = app.update(cx, |app, cx| {
+                app.machine_controls.finish(id, session, epoch);
+                app.finish_extrusion(id, session, epoch, result, cx);
+                if !app.printers.get(&id).is_some_and(|p| {
+                    p.session_generation == session && p.state.connection_epoch == epoch
+                }) {
+                    return;
+                }
+                if is_motion
+                    && let Some(feedback) = &mut app.machine_controls.motion.feedback
+                    && feedback.printer == id
+                    && feedback.session == session
+                    && feedback.epoch == epoch
+                {
+                    feedback.result = Some(result);
+                    cx.notify();
+                    return;
+                }
+                if result == ControlResult::Accepted
+                    && let Some(file) = deleted_file
+                {
+                    if app.selected == Some(id) && app.selected_file == Some(file) {
+                        app.selected_file = None;
+                    }
+                    if let Some(printer) = app.printers.get(&id) {
+                        let _ = printer
+                            .detail
+                            .requests
+                            .try_send(crate::shared::workspace::DetailRequest::ListFiles);
+                    }
+                }
+                let (tone, message) = match result {
+                    ControlResult::Accepted => (
+                        ToastKind::Info,
+                        t!("printers.controls.accepted").into_owned(),
+                    ),
+                    ControlResult::Unknown => (
+                        ToastKind::Warning,
+                        t!("printers.controls.uncertain").into_owned(),
+                    ),
+                    ControlResult::Rejected(error) => {
+                        (ToastKind::Error, machine_result_message(error))
+                    }
+                };
+                app.push_toast(tone, message, None, cx);
+                cx.notify();
+            });
+        });
+        self.machine_controls
+            .tasks
+            .insert(id, (session, epoch, task));
+        cx.notify();
+    }
 }

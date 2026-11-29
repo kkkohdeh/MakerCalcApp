@@ -23,6 +23,15 @@ pub(super) fn fields(detail: &DetailState) -> Vec<Field<'_>> {
         "printers.overview.enclosure_closed",
         detail.machine.enclosure_closed.map(Value::Bool),
     );
+    if detail.capabilities.material_station == crate::shared::workspace::Support::Available
+        && detail.machine.material_station_slots.is_none()
+        && detail.machine.supplies.is_empty()
+    {
+        rows.push(Field::new(
+            "printers.overview.material_station",
+            Value::Bool(true),
+        ));
+    }
     push(
         &mut rows,
         "printers.overview.material_station_slots",

@@ -12,46 +12,128 @@ use super::super::components::{alert_dialog::view_presence, folder_float::Folder
 use super::super::feedback::ToastKind;
 use super::super::{DetailTab, MakerCalcGpuiApp};
 use crate::i18n::t;
-use crate::shared::workspace::{UploadValidationError, validate_upload};
+use crate::shared::workspace::{
+    PrintFileFormat, PrinterAction, UploadValidationError, validate_file_upload,
+};
 use crate::state::{LanConnection, LocalPrinterId};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct UploadTarget {
     printer: LocalPrinterId,
     session: u64,
     epoch: u64,
+    formats: Vec<PrintFileFormat>,
 }
 
-fn offered_gcode(paths: &[PathBuf]) -> bool {
-    paths.len() == 1
-        && paths[0]
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("gcode") || ext.eq_ignore_ascii_case("g"))
+fn offer_matches(paths: &[PathBuf], formats: &[PrintFileFormat]) -> bool {
+    matches!(paths, [path] if path.file_name().and_then(|name| name.to_str())
+        .and_then(PrintFileFormat::for_name).is_some_and(|format| formats.contains(&format)))
 }
 
-fn prepare(source: PathBuf) -> Result<(PathBuf, String, u64), UploadValidationError> {
+fn prepare(
+    source: PathBuf,
+    formats: &[PrintFileFormat],
+) -> Result<(PathBuf, String, u64), UploadValidationError> {
     let destination = source
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or(UploadValidationError::InvalidName)?
         .to_owned();
-    let bytes = validate_upload(&source, &destination)?;
+    let bytes = validate_file_upload(&source, &destination, formats)?;
     Ok((source, destination, bytes))
 }
 
 impl MakerCalcGpuiApp {
+    pub(in crate::gpui_app) fn cancel_upload(&mut self, cx: &mut Context<Self>) {
+        self.pending_upload = None;
+        cx.notify();
+    }
+
+    pub(in crate::gpui_app) fn confirm_upload(&mut self, cx: &mut Context<Self>) {
+        let Some(pending) = self.pending_upload.take() else {
+            return;
+        };
+        if self.confirm_printer_ready(
+            pending.printer_id,
+            pending.session_generation,
+            pending.connection_epoch,
+            "printers.confirmations.upload.error",
+            cx,
+        ) && let Some(printer) = self.printers.get(&pending.printer_id)
+        {
+            if !printer
+                .detail_state
+                .capabilities
+                .upload_files
+                .allows(&pending.destination)
+            {
+                self.push_toast(
+                    ToastKind::Error,
+                    t!("printers.confirmations.upload.error").into_owned(),
+                    Some(t!("files.upload.error.unsupported_format").into_owned()),
+                    cx,
+                );
+                cx.notify();
+                return;
+            }
+            let send_result = printer.actions.try_send(PrinterAction::UploadFile {
+                source: pending.source,
+                destination: pending.destination.clone(),
+            });
+            match send_result {
+                Ok(()) => {
+                    self.push_toast(
+                        ToastKind::Info,
+                        t!("printers.confirmations.upload.sending").into_owned(),
+                        Some(pending.destination),
+                        cx,
+                    );
+                }
+                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                    self.push_toast(
+                        ToastKind::Error,
+                        t!("printers.confirmations.upload.error").into_owned(),
+                        Some(t!("printers.errors.queue_full").into_owned()),
+                        cx,
+                    );
+                }
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                    self.push_toast(
+                        ToastKind::Error,
+                        t!("printers.confirmations.upload.error").into_owned(),
+                        Some(t!("printers.errors.channel_closed").into_owned()),
+                        cx,
+                    );
+                }
+            }
+        }
+        cx.notify();
+    }
+
     fn upload_target(&self, id: LocalPrinterId) -> Option<UploadTarget> {
         let printer = self.printers.get(&id)?;
         (self.selected == Some(id)
             && self.detail_tab == DetailTab::Files
             && printer.state.connection == LanConnection::Connected
             && printer.state.telemetry_ready
+            && !printer
+                .detail_state
+                .capabilities
+                .upload_files
+                .formats()
+                .is_empty()
+            && printer.operation_state.allows_actions()
             && !printer.operation_state.is_pending())
         .then_some(UploadTarget {
             printer: id,
             session: printer.session_generation,
             epoch: printer.state.connection_epoch,
+            formats: printer
+                .detail_state
+                .capabilities
+                .upload_files
+                .formats()
+                .to_vec(),
         })
     }
 
@@ -59,11 +141,12 @@ impl MakerCalcGpuiApp {
         !self.file_picker_open && self.upload_target(id).is_some() && self.upload_dialogs_clear()
     }
 
-    fn upload_dialogs_clear(&self) -> bool {
+    pub(super) fn upload_dialogs_clear(&self) -> bool {
         !self.settings_open
             && self.printer_form.is_none()
             && self.pending_upload.is_none()
             && self.pending_delete.is_none()
+            && self.pending_file_delete.is_none()
             && self.pending_print.is_none()
             && self.pending_print_control.is_none()
     }
@@ -78,7 +161,11 @@ impl MakerCalcGpuiApp {
         );
     }
 
-    pub(in crate::gpui_app) fn pick_gcode(&mut self, id: LocalPrinterId, cx: &mut Context<Self>) {
+    pub(in crate::gpui_app) fn pick_print_file(
+        &mut self,
+        id: LocalPrinterId,
+        cx: &mut Context<Self>,
+    ) {
         if !self.upload_input_available(id) {
             return;
         }
@@ -87,9 +174,14 @@ impl MakerCalcGpuiApp {
         self.file_picker_open = true;
         cx.notify();
         cx.spawn(async move |app, cx| {
+            let extensions: Vec<_> = target
+                .formats
+                .iter()
+                .map(|format| format.extension())
+                .collect();
             let selected = rfd::AsyncFileDialog::new()
                 .set_title(t!("files.upload.select_file").as_ref())
-                .add_filter("G-code", &["gcode", "g"])
+                .add_filter(t!("files.upload.filter").as_ref(), &extensions)
                 .pick_file()
                 .await
                 .map(|file| file.path().to_owned());
@@ -105,7 +197,7 @@ impl MakerCalcGpuiApp {
         .detach();
     }
 
-    fn drop_gcode(&mut self, id: LocalPrinterId, paths: &[PathBuf], cx: &mut Context<Self>) {
+    fn drop_print_file(&mut self, id: LocalPrinterId, paths: &[PathBuf], cx: &mut Context<Self>) {
         if !self.upload_input_available(id) {
             return;
         }
@@ -120,16 +212,18 @@ impl MakerCalcGpuiApp {
     }
 
     fn prepare_upload(&mut self, target: UploadTarget, source: PathBuf, cx: &mut Context<Self>) {
+        let formats = target.formats.clone();
         // Run one bounded metadata check off the UI thread for both entry points.
         let operation = cx
             .background_executor()
-            .spawn(async move { prepare(source) });
+            .spawn(async move { prepare(source, &formats) });
         cx.notify();
         cx.spawn(async move |app, cx| {
             let result = operation.await;
             let _ = app.update(cx, |app, cx| {
                 app.file_picker_open = false;
-                if app.upload_target(target.printer) != Some(target) || !app.upload_dialogs_clear()
+                if app.upload_target(target.printer).as_ref() != Some(&target)
+                    || !app.upload_dialogs_clear()
                 {
                     app.upload_error(t!("files.upload.error.unavailable").into_owned(), cx);
                 } else {
@@ -261,7 +355,14 @@ pub(super) fn drop_area(
                 let active = enabled
                     && app.upload_input_available(printer)
                     && event.bounds.contains(&event.event.position);
-                let next = active.then(|| offered_gcode(event.drag(cx).paths()));
+                let next = active.then(|| {
+                    app.printers.get(&printer).is_some_and(|entry| {
+                        offer_matches(
+                            event.drag(cx).paths(),
+                            entry.detail_state.capabilities.upload_files.formats(),
+                        )
+                    })
+                });
                 if moving.read(cx).offer.map(|(valid, _)| valid) != next {
                     let now = cx.background_executor().now();
                     moving.update(cx, |state, _| state.offer = next.map(|valid| (valid, now)));
@@ -286,7 +387,7 @@ pub(super) fn drop_area(
         })
         .on_drop(cx.listener(move |app, paths: &ExternalPaths, _, cx| {
             dropping.update(cx, |state, _| state.offer = None);
-            app.drop_gcode(printer, paths.paths(), cx);
+            app.drop_print_file(printer, paths.paths(), cx);
         }))
         .into_any_element()
 }

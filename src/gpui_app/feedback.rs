@@ -132,6 +132,7 @@ const fn integration_key(protocol: Protocol) -> &'static str {
         Protocol::Moonraker => "moonraker",
         Protocol::Flashforge => "flashforge",
         Protocol::Bambulab => "bambulab",
+        Protocol::Prusalink => "prusalink",
     }
 }
 
@@ -143,7 +144,7 @@ const fn action_key(action: PrinterActionKind) -> &'static str {
         PrinterActionKind::CancelPrint => "cancel_print",
         PrinterActionKind::SetTemperature => "set_temperature",
         PrinterActionKind::SetLight => "set_light",
-        PrinterActionKind::UploadGcode => "upload_gcode",
+        PrinterActionKind::UploadFile => "upload_gcode",
         PrinterActionKind::MachineControl => "machine_control",
     }
 }

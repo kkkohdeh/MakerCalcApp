@@ -308,6 +308,7 @@ impl Projection {
                         lighting: supports("wled"),
                         sensors: supports("sensor"),
                         material_station: model::Support::Unavailable,
+                        ..Default::default()
                     };
                     self.state.system.firmware_ready = value
                         .get("klippy_state")
@@ -933,7 +934,7 @@ impl Projection {
                     }
                 }
             }
-            A::UploadGcode {
+            A::UploadFile {
                 source,
                 destination,
             } => local::PrinterAction::UploadGcode {
@@ -1044,7 +1045,7 @@ fn action_kind(kind: local::PrinterActionKind) -> model::PrinterActionKind {
         K::CancelPrint => model::PrinterActionKind::CancelPrint,
         K::SetTemperature => model::PrinterActionKind::SetTemperature,
         K::SetLight => model::PrinterActionKind::SetLight,
-        K::UploadGcode => model::PrinterActionKind::UploadGcode,
+        K::UploadGcode => model::PrinterActionKind::UploadFile,
         K::MachineControl => model::PrinterActionKind::MachineControl,
     }
 }
@@ -1604,7 +1605,7 @@ async fn bridge(
             changed = operations.state.changed() => {
                 if changed.is_err() { break }
                 let state = operation(&operations.state.borrow_and_update());
-                let uploaded = matches!(state, model::OperationState::Accepted(model::PrinterActionKind::UploadGcode));
+                let uploaded = matches!(state, model::OperationState::Accepted(model::PrinterActionKind::UploadFile));
                 if pending_control.is_none() && pending_extrusion.is_none() {
                     operation_io.state.send_replace(state);
                 }
