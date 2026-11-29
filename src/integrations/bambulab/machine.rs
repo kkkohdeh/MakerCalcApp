@@ -1,7 +1,6 @@
 //! Bambu Lab hardware per model and the projection of a report into the device inventory.
 //!
-//! A model shows only the hardware it has: a capability from the table plus the
-//! presence of its field. Nothing here branches on a model family.
+//! Reported capabilities take precedence over model defaults.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -70,13 +69,29 @@ static MODELS: [(&str, Model); 14] = [
     ("093", model("H2S", (true, true), (true, true), 1)),
 ];
 
-/// An unknown prefix has no row: every capability counts as absent.
 pub(super) fn model_for_serial(serial: &str) -> Option<&'static Model> {
     let prefix = serial.get(..3)?;
     MODELS
         .iter()
         .find(|(known, _)| *known == prefix)
         .map(|(_, model)| model)
+}
+
+pub(super) fn supports_chamber_temperature(print: &Value, model: Option<&Model>) -> bool {
+    has_capability(print, model, "support_chamber_temp_display", |model| {
+        model.chamber_temperature
+    })
+}
+
+fn has_capability(
+    print: &Value,
+    model: Option<&Model>,
+    field: &str,
+    fallback: fn(&Model) -> bool,
+) -> bool {
+    print[field]
+        .as_bool()
+        .unwrap_or_else(|| model.is_some_and(fallback))
 }
 
 static NEXT_RESOURCE: AtomicU64 = AtomicU64::new(1);
@@ -234,15 +249,14 @@ impl Projection {
         observation: &PrinterObservation,
         model: Option<&Model>,
     ) -> Option<Device> {
-        let model = model.filter(|model| model.chamber_temperature)?;
-        let target = model
-            .chamber_heater
-            .then(|| chamber_target(print))
-            .flatten();
+        let heater = has_capability(print, model, "support_chamber_temp_edit", |model| {
+            model.chamber_heater
+        });
+        let target = heater.then(|| chamber_target(print)).flatten();
         if observation.chamber_c.is_none() && target.is_none() {
             return None;
         }
-        let kind = if model.chamber_heater {
+        let kind = if heater {
             DeviceKind::ChamberHeater
         } else {
             DeviceKind::ChamberSensor
@@ -260,7 +274,6 @@ impl Projection {
         model: Option<&Model>,
     ) -> Vec<Device> {
         let gear = super::integer(&print["fan_gear"]);
-        let has = |capability: fn(&Model) -> bool| model.is_some_and(capability);
         let fans = [
             (
                 Target::PartFan,
@@ -273,16 +286,18 @@ impl Projection {
             (
                 Target::AuxFan,
                 FanRole::Auxiliary,
-                has(|model| model.aux_fan)
+                has_capability(print, model, "support_aux_fan", |model| model.aux_fan)
                     .then(|| super::fan_pct(gear, 1, &print["big_fan1_speed"]))
                     .flatten(),
             ),
             (
                 Target::ChamberFan,
                 FanRole::Chamber,
-                has(|model| model.chamber_fan)
-                    .then(|| super::fan_pct(gear, 2, &print["big_fan2_speed"]))
-                    .flatten(),
+                has_capability(print, model, "support_chamber_fan", |model| {
+                    model.chamber_fan
+                })
+                .then(|| super::fan_pct(gear, 2, &print["big_fan2_speed"]))
+                .flatten(),
             ),
         ];
         fans.into_iter()
@@ -409,7 +424,9 @@ fn metadata(report: &Value, print: &Value, model: Option<&Model>) -> DeviceMetad
             .iter()
             .find_map(|module| super::text(&module["product_name"], 128)),
         manufacturer: Some("Bambu Lab".into()),
-        model: model.map(|model| model.name.into()),
+        model: model
+            .map(|model| model.name.into())
+            .or_else(|| super::text(&print["printer_type"], 32)),
         firmware_version: firmware(report),
         nozzle_count: extruders.or(model.map(|model| model.nozzles)),
         ..Default::default()

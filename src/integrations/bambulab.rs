@@ -454,9 +454,9 @@ fn observe(report: &Value, model: Option<&machine::Model>) -> PrinterObservation
             .filter(|percent| (0..=100).contains(percent))
             .map(|percent| percent as f64),
         filename: filename(print),
-        chamber_c: model
-            .filter(|model| model.chamber_temperature)
-            .and_then(|_| chamber_temperature(print)),
+        chamber_c: machine::supports_chamber_temperature(print, model)
+            .then(|| chamber_temperature(print))
+            .flatten(),
         layer_current,
         layer_total,
         remaining_s: integer(&print["mc_remaining_time"])
