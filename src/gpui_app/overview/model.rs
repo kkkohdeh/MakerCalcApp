@@ -4,8 +4,8 @@
 //! Summary shows key readings; technical details group remaining readings by device.
 
 use crate::shared::machine::{FanRole, SoftwareRole, SupplyKind};
-use crate::shared::telemetry::{FilamentSupplyTelemetry, SupplyState};
-use crate::shared::workspace::{DeviceKind, HistoryTotals, ResourceId, Support};
+use crate::shared::telemetry::{FilamentSupplyTelemetry, PartCoolingFanTelemetry, SupplyState};
+use crate::shared::workspace::{Device, DeviceKind, HistoryTotals, ResourceId, Support};
 
 use super::super::PrinterEntry;
 use super::layout::{Block, Shape};
@@ -145,49 +145,46 @@ pub(in crate::gpui_app) struct FanFact {
     pub(in crate::gpui_app) rpm: Option<f64>,
 }
 
-/// Use device fans, or telemetry part fans when none are available.
-pub(in crate::gpui_app) fn fan_facts(printer: &PrinterEntry) -> Vec<FanFact> {
-    let devices = printer
-        .detail_state
-        .devices
+fn fan_facts(devices: &[Device], cooling_fans: &[PartCoolingFanTelemetry]) -> Vec<FanFact> {
+    let locale = rust_i18n::locale();
+    let device_fans = devices
         .iter()
-        .filter(|device| device.kind == DeviceKind::Fan)
-        .map(|device| FanFact {
+        .filter(|device| device.kind == DeviceKind::Fan);
+    let reports_same_fan = |device: &Device, fan: &PartCoolingFanTelemetry| {
+        device.fan_role == Some(FanRole::PartCooling) && device.telemetry_id == Some(fan.id)
+    };
+    let details = device_fans.clone().map(|device| {
+        let reading = cooling_fans
+            .iter()
+            .find(|fan| reports_same_fan(device, fan));
+        FanFact {
             resource: Some(device.id),
             role: device.fan_role,
-            name: readings::presentation::device_name(
-                device,
-                &printer.detail_state.devices,
-                rust_i18n::locale().as_ref(),
-            ),
-            power_pct: device.output_pct,
+            name: readings::presentation::device_name(device, devices, locale.as_ref()),
+            power_pct: device
+                .output_pct
+                .or_else(|| reading.and_then(|fan| fan.power_pct)),
             enabled: device.enabled,
-            rpm: device.rpm,
+            rpm: device.rpm.or_else(|| reading.and_then(|fan| fan.rpm)),
+        }
+    });
+    let additional = cooling_fans
+        .iter()
+        .filter(|fan| {
+            !device_fans
+                .clone()
+                .any(|device| reports_same_fan(device, fan))
         })
-        .collect::<Vec<_>>();
-    let fans = if devices.is_empty() {
-        printer
-            .state
-            .telemetry
-            .part_cooling_fans
-            .iter()
-            .map(|fan| FanFact {
-                resource: None,
-                role: Some(FanRole::PartCooling),
-                name: readings::presentation::fan_name(
-                    Some(FanRole::PartCooling),
-                    "",
-                    rust_i18n::locale().as_ref(),
-                ),
-                power_pct: fan.power_pct,
-                enabled: None,
-                rpm: fan.rpm,
-            })
-            .collect()
-    } else {
-        devices
-    };
-    fans.into_iter()
+        .map(|fan| FanFact {
+            resource: None,
+            role: Some(FanRole::PartCooling),
+            name: readings::presentation::fan_name(Some(FanRole::PartCooling), "", locale.as_ref()),
+            power_pct: fan.power_pct,
+            enabled: None,
+            rpm: fan.rpm,
+        });
+    details
+        .chain(additional)
         .filter(|fan| fan.power_pct.is_some() || fan.enabled.is_some() || fan.rpm.is_some())
         .collect()
 }
@@ -365,7 +362,7 @@ impl Card<'_> {
 pub(in crate::gpui_app) fn cards(printer: &PrinterEntry) -> Vec<Card<'_>> {
     let telemetry = &printer.state.telemetry;
     let detail = &printer.detail_state;
-    let fans = fan_facts(printer);
+    let fans = fan_facts(&detail.devices, &telemetry.part_cooling_fans);
     let mut cards = Vec::new();
 
     cards.push(Card {
