@@ -144,6 +144,9 @@
       },
       "retry_rejected": "%{message}. Retrying every 10 min."
     },
+    "appearance": {
+      "light_theme": "Light mode"
+    },
     "language": {
       "label": "Language",
       "restart_help": "Applies the next time MakerCalc starts. Current connections are not interrupted."

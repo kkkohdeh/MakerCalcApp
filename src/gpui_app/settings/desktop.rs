@@ -254,7 +254,12 @@ impl MakerCalcGpuiApp {
                 app.mutation_pending = false;
                 match result {
                     Ok(()) => {
+                        let theme_changed =
+                            app.desktop_settings.preferences.light_theme != preferences.light_theme;
                         app.desktop_settings.preferences = preferences;
+                        if theme_changed {
+                            super::super::theme::apply_makercalc_theme(preferences.light_theme, cx);
+                        }
                         if let Some(native) = &app.desktop_window
                             && let Err(error) = native.set_preferences(preferences)
                         {
@@ -267,6 +272,24 @@ impl MakerCalcGpuiApp {
             });
         })
         .detach();
+    }
+
+    pub(super) fn render_theme_setting(&self, cx: &mut Context<Self>) -> AnyElement {
+        let preferences = self.desktop_settings.preferences;
+        Switch::new("settings-light-theme")
+            .label(t!("settings.appearance.light_theme").into_owned())
+            .checked(preferences.light_theme)
+            .disabled(self.mutation_pending)
+            .on_change(cx.listener(move |app, enabled, _, cx| {
+                app.save_desktop_preferences(
+                    DesktopPreferences {
+                        light_theme: *enabled,
+                        ..preferences
+                    },
+                    cx,
+                )
+            }))
+            .into_any_element()
     }
 
     pub(super) fn render_desktop_settings(&self, cx: &mut Context<Self>) -> AnyElement {

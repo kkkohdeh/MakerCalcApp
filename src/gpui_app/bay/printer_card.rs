@@ -390,7 +390,7 @@ fn job_preview(
                         ("printer-progress", id.0 as usize).into()
                     })
                     .flex_1()
-                    .color(thumbnail_accent(printer))
+                    .color(thumbnail_accent(printer, cx))
                     .track_color(cx.theme().secondary)
                     .track_height(6.)
                     .value(progress as f32)
@@ -550,7 +550,7 @@ impl MakerCalcGpuiApp {
         });
         let printing = printer.state.connection == LanConnection::Connected
             && printer.state.telemetry.print_state == PrintStatus::Printing;
-        let strip_color = thumbnail_accent(printer);
+        let strip_color = thumbnail_accent(printer, cx);
         let strip_border = cx.theme().border;
         let drag = BayDrag {
             id,

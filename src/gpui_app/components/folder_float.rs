@@ -51,9 +51,18 @@ impl RenderOnce for FolderFloat {
         if self.active && !reduced {
             window.request_animation_frame();
         }
-        let front = rgb(0x303030);
-        let back = cx.theme().border;
-        let paper = cx.theme().foreground;
+        let theme = cx.theme();
+        let front = if theme.is_dark() {
+            rgb(0x303030).into()
+        } else {
+            theme.secondary
+        };
+        let back = theme.border;
+        let (paper, ink) = if theme.is_dark() {
+            (theme.foreground, theme.background)
+        } else {
+            (theme.background, theme.foreground)
+        };
         div()
             .id("folder-float")
             .test_support()
@@ -120,7 +129,7 @@ impl RenderOnce for FolderFloat {
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .bg(paper)
-                    .text_color(cx.theme().background)
+                    .text_color(ink)
                     .opacity(t)
                     .shadow(vec![BoxShadow {
                         color: rgb(0x000000).opacity(0.2).into(),

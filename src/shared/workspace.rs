@@ -33,6 +33,7 @@ pub(crate) struct DesktopPreferences {
     pub(crate) minimize_on_close: bool,
     pub(crate) start_in_background: bool,
     pub(crate) language: UiLanguage,
+    pub(crate) light_theme: bool,
 }
 
 /// Opaque, process-local handle; not a filename or a durable business identity.

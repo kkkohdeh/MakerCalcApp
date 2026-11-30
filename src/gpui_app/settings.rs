@@ -566,6 +566,7 @@ impl MakerCalcGpuiApp {
                                     )
                             })
                             .child(separator::horizontal("settings-updates-language-separator", cx))
+                            .child(self.render_theme_setting(cx))
                             .child(self.render_language_setting(cx))
                             .child(self.render_desktop_settings(cx))
                             .child(self.render_notification_settings(cx))

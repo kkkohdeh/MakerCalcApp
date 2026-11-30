@@ -414,7 +414,11 @@ fn light_buttons(id: LocalPrinterId, printer: &PrinterEntry, cx: &App) -> Vec<An
             };
             let enabled = light.enabled == Some(true);
             let icon_color = if enabled {
-                rgb(0xffffff).into()
+                if cx.theme().is_dark() {
+                    gpui_kit::white()
+                } else {
+                    cx.theme().foreground
+                }
             } else {
                 cx.theme().muted_foreground
             };
@@ -515,14 +519,18 @@ pub(super) fn connection_footer(state: &PrinterState) -> String {
     }
 }
 
-pub(super) fn thumbnail_accent(printer: &PrinterEntry) -> Hsla {
-    rgb(printer
+pub(super) fn thumbnail_accent(printer: &PrinterEntry, cx: &App) -> Hsla {
+    let mut color: Hsla = rgb(printer
         .thumbnail
         .as_ref()
         .filter(|bytes| super::media::image_format(bytes).is_some())
         .and(printer.thumbnail_color)
         .unwrap_or(crate::shared::thumbnail::color::FALLBACK))
-    .into()
+    .into();
+    if !cx.theme().is_dark() {
+        color.l = color.l.min(0.23);
+    }
+    color
 }
 
 pub(super) fn printer_status(printer: &PrinterEntry, cx: &App) -> AnyElement {
@@ -537,14 +545,14 @@ pub(super) fn printer_status(printer: &PrinterEntry, cx: &App) -> AnyElement {
             .text_xs()
             .font_medium()
             .line_height(px(18.6))
-            .text_color(thumbnail_accent(printer))
+            .text_color(thumbnail_accent(printer, cx))
             .child(label)
             .into_any_element()
     } else {
         let color = if printer.state.connection == LanConnection::Connected
             && printer.state.telemetry.print_state == PrintStatus::Paused
         {
-            thumbnail_accent(printer)
+            thumbnail_accent(printer, cx)
         } else {
             color
         };

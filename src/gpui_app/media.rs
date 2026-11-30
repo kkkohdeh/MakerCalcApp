@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Image, ImageFormat, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img,
-    px, rems, rgb,
+    px, rems,
 };
 
 use crate::shared::workspace::{CameraRequest, ReadStatus, ResourceId};
@@ -250,7 +250,7 @@ pub(super) fn camera_cell(
         .into_any_element()
 }
 
-pub(super) fn render_brand_logo(_cx: &App) -> AnyElement {
+pub(super) fn render_brand_logo(cx: &App) -> AnyElement {
     h_flex()
         .id("brand-logo")
         .test_support()
@@ -261,7 +261,11 @@ pub(super) fn render_brand_logo(_cx: &App) -> AnyElement {
                 .data(SVG_BRAND_WORDMARK)
                 .h(px(20.))
                 .w(px(149.))
-                .text_color(rgb(0xffffff)),
+                .text_color(if cx.theme().is_dark() {
+                    gpui_kit::white()
+                } else {
+                    cx.theme().foreground
+                }),
         )
         .into_any_element()
 }

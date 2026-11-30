@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, Root, TitleBar};
+use gpui_kit::component::{Root, TitleBar};
 use gpui_kit::{AppContext as _, Context, Task, Window, WindowBounds, px, size};
 
 use crate::diagnostics::{LogArea, LogEvent, LogLevel};
@@ -564,9 +564,9 @@ impl MakerCalcGpuiApp {
         printer.thumbnail_fetching = true;
         let handle = printer.thumbnail_handle.clone();
         let target_key = key;
-        let background = cx.theme().group_box.to_rgb();
-        let background =
-            [background.r, background.g, background.b].map(|value| (value * 255.).round() as u8);
+        // Keep cached accents independent of theme changes during a fetch.
+        let [_, r, g, b] = super::theme::DARK_CARD.to_be_bytes();
+        let background = [r, g, b];
         cx.spawn(async move |app, cx| {
             let result = handle.request_active(target_key.clone()).await;
             let accent = if let Ok(normalized) = &result {
@@ -626,7 +626,7 @@ pub(crate) fn run(
                 cx.quit();
                 return;
             }
-            apply_makercalc_theme(cx);
+            apply_makercalc_theme(edge.desktop.light_theme, cx);
             let mut options = TitleBar::window_options();
             let initially_hidden = startup && edge.desktop.start_in_background;
             options.show = !initially_hidden;
