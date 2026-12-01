@@ -7,8 +7,10 @@ use windows::Foundation::{DateTime, IReference, PropertyValue};
 use windows::UI::Notifications::{
     NotificationSetting, ToastNotification, ToastNotificationManager,
 };
-use windows::core::{HSTRING, Interface};
-use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+use windows::core::{HRESULT, HSTRING, Interface};
+use windows_sys::Win32::Foundation::{
+    ERROR_ACCESS_DISABLED_BY_POLICY, ERROR_NOT_FOUND, ERROR_SUCCESS,
+};
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
 
 use super::package::Apartment;
@@ -158,10 +160,16 @@ pub(crate) fn show(printer: Option<LocalPrinterId>, body: String) -> Result<(), 
         } else {
             ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?
         };
-        if notifier.Setting()? != NotificationSetting::Enabled {
-            return Err(windows::core::Error::from_hresult(windows::core::HRESULT(
-                0x800704EC_u32 as i32,
-            )));
+        match notifier.Setting() {
+            Ok(NotificationSetting::Enabled) => {}
+            Ok(_) => {
+                return Err(windows::core::Error::from_hresult(HRESULT::from_win32(
+                    ERROR_ACCESS_DISABLED_BY_POLICY,
+                )));
+            }
+            // Windows can omit the setting even when it accepts the toast.
+            Err(error) if error.code() == HRESULT::from_win32(ERROR_NOT_FOUND) => {}
+            Err(error) => return Err(error),
         }
         let activation = printer.map_or(Activation::Open, Activation::Printer);
         let toast =
