@@ -218,6 +218,11 @@ impl Button {
                 theme.button_foreground,
             ),
         };
+        let neutral_border = if theme.is_dark() {
+            theme.border
+        } else {
+            gpui_kit::rgb(0x7c7c7c).into()
+        };
         let (background, foreground, border) = if self.outline {
             if matches!(self.variant, Variant::Danger) {
                 (
@@ -233,15 +238,17 @@ impl Button {
                         theme.input_background()
                     },
                     theme.foreground,
-                    theme.border,
+                    neutral_border,
                 )
             }
         } else {
             (
                 background,
                 foreground,
-                if matches!(self.variant, Variant::Default) {
-                    theme.border
+                if matches!(self.variant, Variant::Default)
+                    || (!theme.is_dark() && matches!(self.variant, Variant::Secondary))
+                {
+                    neutral_border
                 } else {
                     theme.transparent
                 },
