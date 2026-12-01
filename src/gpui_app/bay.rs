@@ -519,20 +519,28 @@ pub(super) fn connection_footer(state: &PrinterState) -> String {
     }
 }
 
-pub(super) fn thumbnail_accent(printer: &PrinterEntry, cx: &App) -> Hsla {
-    let accent = printer
+fn thumbnail_color(printer: &PrinterEntry) -> Option<u32> {
+    printer
         .thumbnail
         .as_ref()
         .filter(|bytes| super::media::image_format(bytes).is_some())
-        .and(printer.thumbnail_color);
-    if !cx.theme().is_dark() && accent.is_none() {
+        .and(printer.thumbnail_color)
+}
+
+fn thumbnail_accent(color: Option<u32>) -> Hsla {
+    rgb(color.unwrap_or(crate::shared::thumbnail::color::FALLBACK)).into()
+}
+
+fn thumbnail_status_color(color: Option<u32>, cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        return thumbnail_accent(color);
+    }
+    let Some(color) = color else {
         return cx.theme().blue;
-    }
-    let mut color: Hsla = rgb(accent.unwrap_or(crate::shared::thumbnail::color::FALLBACK)).into();
-    if !cx.theme().is_dark() {
-        color.l = color.l.min(0.23);
-    }
-    color
+    };
+    let mut readable: Hsla = rgb(color).into();
+    readable.l = readable.l.min(0.23);
+    readable
 }
 
 pub(super) fn printer_status(printer: &PrinterEntry, cx: &App) -> AnyElement {
@@ -547,14 +555,14 @@ pub(super) fn printer_status(printer: &PrinterEntry, cx: &App) -> AnyElement {
             .text_xs()
             .font_medium()
             .line_height(px(18.6))
-            .text_color(thumbnail_accent(printer, cx))
+            .text_color(thumbnail_status_color(thumbnail_color(printer), cx))
             .child(label)
             .into_any_element()
     } else {
         let color = if printer.state.connection == LanConnection::Connected
             && printer.state.telemetry.print_state == PrintStatus::Paused
         {
-            thumbnail_accent(printer, cx)
+            thumbnail_status_color(thumbnail_color(printer), cx)
         } else {
             color
         };

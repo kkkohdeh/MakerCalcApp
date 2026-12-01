@@ -233,6 +233,7 @@ fn job_preview(
     id: LocalPrinterId,
     printer: &PrinterEntry,
     in_detail: bool,
+    accent: Hsla,
     cx: &App,
 ) -> impl IntoElement {
     let state = &printer.state;
@@ -394,7 +395,7 @@ fn job_preview(
                         ("printer-progress", id.0 as usize).into()
                     })
                     .flex_1()
-                    .color(thumbnail_accent(printer, cx))
+                    .color(accent)
                     .track_color(if cx.theme().is_dark() {
                         cx.theme().secondary
                     } else {
@@ -558,7 +559,7 @@ impl MakerCalcGpuiApp {
         });
         let printing = printer.state.connection == LanConnection::Connected
             && printer.state.telemetry.print_state == PrintStatus::Printing;
-        let strip_color = thumbnail_accent(printer, cx);
+        let accent = thumbnail_accent(thumbnail_color(printer));
         let strip_border = cx.theme().border;
         let drag = BayDrag {
             id,
@@ -616,7 +617,7 @@ impl MakerCalcGpuiApp {
                         canvas(
                             |bounds, _, _| bounds,
                             move |bounds, _, window, _| {
-                                let color = if printing { strip_color } else { strip_border };
+                                let color = if printing { accent } else { strip_border };
                                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
                                     window.paint_quad(
                                         fill(
@@ -668,7 +669,7 @@ impl MakerCalcGpuiApp {
                     .py_2()
                     .gap_2()
                     .justify_center()
-                    .child(job_preview(id, printer, in_detail, cx))
+                    .child(job_preview(id, printer, in_detail, accent, cx))
                     .child(bay_metrics(printer, in_detail, cx))
                     .children(details),
             )
