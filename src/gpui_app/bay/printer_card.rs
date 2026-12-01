@@ -56,7 +56,11 @@ fn thumbnail(printer: &PrinterEntry, cx: &App) -> impl IntoElement {
         .justify_center()
         .p_1()
         .rounded(px(12.))
-        .bg(cx.theme().background)
+        .bg(if cx.theme().is_dark() {
+            cx.theme().background
+        } else {
+            rgb(0xf1f1f1).into()
+        })
         .overflow_hidden()
         .when_some(
             printer.thumbnail_image.get(printer.thumbnail.as_ref()),
@@ -391,7 +395,11 @@ fn job_preview(
                     })
                     .flex_1()
                     .color(thumbnail_accent(printer, cx))
-                    .track_color(cx.theme().secondary)
+                    .track_color(if cx.theme().is_dark() {
+                        cx.theme().secondary
+                    } else {
+                        rgb(0xdedede).into()
+                    })
                     .track_height(6.)
                     .value(progress as f32)
                     .accessibility_label(
@@ -439,9 +447,9 @@ fn footer(printer: &PrinterEntry, cx: &App) -> Div {
         .flex_none()
         .items_center()
         .px(px(18.))
-        .bg(cx.theme().secondary)
+        .bg(cx.theme().status_bar)
         .border_t_1()
-        .border_color(cx.theme().border)
+        .border_color(cx.theme().status_bar_border)
         .child(
             h_flex()
                 .id(("bay-footer", id))
@@ -582,7 +590,11 @@ impl MakerCalcGpuiApp {
                     .hover(|style| {
                         style
                             .cursor(CursorStyle::OpenHand)
-                            .border_color(cx.theme().muted_foreground)
+                            .border_color(if cx.theme().is_dark() {
+                                cx.theme().muted_foreground
+                            } else {
+                                rgb(0x8a8a8a).into()
+                            })
                     })
                     .on_drag(drag, |drag, _, _, cx| drag.start(cx))
                     .on_drop(cx.listener(move |app, drag: &BayDrag, _, cx| {

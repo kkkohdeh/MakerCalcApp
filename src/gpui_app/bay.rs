@@ -520,13 +520,15 @@ pub(super) fn connection_footer(state: &PrinterState) -> String {
 }
 
 pub(super) fn thumbnail_accent(printer: &PrinterEntry, cx: &App) -> Hsla {
-    let mut color: Hsla = rgb(printer
+    let accent = printer
         .thumbnail
         .as_ref()
         .filter(|bytes| super::media::image_format(bytes).is_some())
-        .and(printer.thumbnail_color)
-        .unwrap_or(crate::shared::thumbnail::color::FALLBACK))
-    .into();
+        .and(printer.thumbnail_color);
+    if !cx.theme().is_dark() && accent.is_none() {
+        return cx.theme().blue;
+    }
+    let mut color: Hsla = rgb(accent.unwrap_or(crate::shared::thumbnail::color::FALLBACK)).into();
     if !cx.theme().is_dark() {
         color.l = color.l.min(0.23);
     }
@@ -697,6 +699,11 @@ impl MakerCalcGpuiApp {
                     cx,
                 );
                 let dragging = self.bay_dragging == Some(id);
+                let (ambient, contact) = if cx.theme().is_dark() {
+                    (0.65, 0.45)
+                } else {
+                    (0.18, 0.12)
+                };
                 div()
                     .id(("bay-slot", id.0 as usize))
                     .test_support()
@@ -706,14 +713,14 @@ impl MakerCalcGpuiApp {
                     .shadow(vec![
                         BoxShadow {
                             inset: false,
-                            color: rgb(0).opacity(0.65 * hover).into(),
+                            color: rgb(0).opacity(ambient * hover).into(),
                             offset: point(px(0.), px(40.)),
                             blur_radius: px(90.),
                             spread_radius: px(-18.),
                         },
                         BoxShadow {
                             inset: false,
-                            color: rgb(0).opacity(0.45 * hover).into(),
+                            color: rgb(0).opacity(contact * hover).into(),
                             offset: point(px(0.), px(8.)),
                             blur_radius: px(24.),
                             spread_radius: px(-8.),
@@ -760,7 +767,11 @@ impl MakerCalcGpuiApp {
                 .rounded(px(card::RADIUS))
                 .border_1()
                 .border_dashed()
-                .border_color(cx.theme().border)
+                .border_color(if cx.theme().is_dark() {
+                    cx.theme().border
+                } else {
+                    rgb(0xa3a3a3).into()
+                })
                 .child(
                     v_flex()
                         .items_center()

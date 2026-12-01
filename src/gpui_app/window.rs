@@ -105,7 +105,7 @@ impl MakerCalcGpuiApp {
         } else {
             px(20.)
         };
-        let divider_color = cx.theme().border;
+        let divider_color = cx.theme().status_bar_border;
         let divider = || div().flex_none().h(px(14.)).w(px(1.)).bg(divider_color);
         let github_label = t!("common.actions.open_github_repository").into_owned();
         h_flex()
@@ -269,7 +269,11 @@ impl MakerCalcGpuiApp {
             .pl(left_padding)
             .pr_0()
             .border_b_1()
-            .border_color(cx.theme().border)
+            .border_color(if cx.theme().is_dark() {
+                cx.theme().border
+            } else {
+                cx.theme().title_bar_border
+            })
             .bg(cx.theme().background)
             .child(
                 h_flex()

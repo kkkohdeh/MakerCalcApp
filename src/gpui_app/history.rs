@@ -518,6 +518,9 @@ pub(super) fn history_panel(
                 .child(
                     Input::new(&view.search)
                         .id("history-search")
+                        .when(!cx.theme().is_dark(), |input| {
+                            input.bg(cx.theme().group_box)
+                        })
                         .aria_label(t!("history.filters.search").into_owned())
                         .prefix(Icon::new(IconName::Search))
                         .cleanable(true)

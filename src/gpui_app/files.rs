@@ -327,6 +327,9 @@ pub(super) fn files_panel(
                     div().flex_1().min_w(gpui_kit::px(200.)).child(
                         Input::new(files_search)
                             .id("files-search")
+                            .when(!cx.theme().is_dark(), |input| {
+                                input.bg(cx.theme().group_box)
+                            })
                             .aria_label(rust_i18n::t!("files.search.placeholder").into_owned())
                             .prefix(Icon::new(IconName::Search))
                             .cleanable(true)

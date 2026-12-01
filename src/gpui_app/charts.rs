@@ -308,12 +308,21 @@ impl Plot for TemperatureChart {
 
         Grid::new()
             .y((0..=3).map(|i| height * i as f32 / 3.0).collect())
-            .stroke(cx.theme().border)
+            .stroke(if cx.theme().is_dark() {
+                cx.theme().border
+            } else {
+                gpui_kit::rgb(super::theme::LIGHT_DIVIDER).into()
+            })
             .dash_array(&[px(4.), px(2.)])
             .paint(&bounds, window);
 
         let blue = cx.theme().blue;
         let bed_color = cx.theme().warning;
+        let area_opacity = if cx.theme().is_dark() {
+            0.18
+        } else {
+            11. / 255.
+        };
 
         let x_scale_nozzle = x_scale.clone();
         let y_scale_nozzle = y_scale.clone();
@@ -326,7 +335,7 @@ impl Plot for TemperatureChart {
             .y1(move |d: &&TemperaturePoint| y_scale_nozzle.tick(&d.nozzle))
             .stroke(blue)
             .stroke_style(StrokeStyle::Natural)
-            .fill(blue.opacity(0.18))
+            .fill(blue.opacity(area_opacity))
             .paint(&bounds, window);
 
         let x_scale_bed = x_scale.clone();

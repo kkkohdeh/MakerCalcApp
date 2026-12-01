@@ -264,7 +264,7 @@ pub(super) fn render_brand_logo(cx: &App) -> AnyElement {
                 .text_color(if cx.theme().is_dark() {
                     gpui_kit::white()
                 } else {
-                    cx.theme().foreground
+                    gpui_kit::black()
                 }),
         )
         .into_any_element()
