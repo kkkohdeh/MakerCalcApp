@@ -1445,15 +1445,21 @@ fn validate_remote_script(
         .flat_map(str::lines)
         .filter_map(|line| line.split_ascii_whitespace().next());
     for command in commands {
-        if detail.objects.iter().any(|object| {
-            object.split_once(' ').is_some_and(|(kind, name)| {
-                kind == "gcode_macro" && name.eq_ignore_ascii_case(command)
-            })
-        }) {
+        if detail
+            .objects
+            .iter()
+            .any(|object| gcode_macro_overrides(object, command))
+        {
             return Err(local::ControlError::Machine);
         }
     }
     Ok(())
+}
+
+fn gcode_macro_overrides(object: &str, command: &str) -> bool {
+    object
+        .split_once(' ')
+        .is_some_and(|(kind, name)| kind == "gcode_macro" && name.eq_ignore_ascii_case(command))
 }
 
 fn action_response_timeout(action: &PrinterAction) -> Duration {

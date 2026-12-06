@@ -1,4 +1,5 @@
 //! Closed local command translation. No caller can submit a G-code/RPC string.
+use super::super::gcode_macro_overrides;
 use super::*;
 use crate::shared::control::{
     Axis, CalibrationKind, ControlError as E, MachineAction as A, MachineCommand,
@@ -34,17 +35,7 @@ pub(super) fn motor_motion_idle(source: &raw::DetailState) -> Option<bool> {
         "Idle" | "Ready" => {}
         _ => return None,
     }
-    let objects = source
-        .sections
-        .get("objects")
-        .filter(|section| section.status == raw::SectionStatus::Ready)?
-        .data
-        .as_ref()?
-        .get("objects")?
-        .as_array()?;
-    if !objects.iter().all(Value::is_string) {
-        return None;
-    }
+    let objects = listed_objects(source)?;
     let mut unknown = false;
     for name in ["manual_probe", "bed_screws"] {
         if !objects.iter().any(|object| object.as_str() == Some(name)) {
@@ -61,6 +52,18 @@ pub(super) fn motor_motion_idle(source: &raw::DetailState) -> Option<bool> {
         }
     }
     (!unknown).then_some(true)
+}
+
+fn listed_objects(source: &raw::DetailState) -> Option<&[Value]> {
+    let objects = source
+        .sections
+        .get("objects")
+        .filter(|section| section.status == raw::SectionStatus::Ready)?
+        .data
+        .as_ref()?
+        .get("objects")?
+        .as_array()?;
+    objects.iter().all(Value::is_string).then_some(objects)
 }
 
 pub(super) fn calibration_readiness(
@@ -119,9 +122,29 @@ const EXTRUSION_COMMANDS: [&str; 6] = [
 ];
 
 pub(super) fn extrusion_supported(source: &raw::DetailState) -> bool {
-    EXTRUSION_COMMANDS
+    if EXTRUSION_COMMANDS
         .iter()
         .all(|command| need_command(source, command).is_ok())
+    {
+        return true;
+    }
+
+    // Older Klipper omits M83 and M221 from HELP because they have no descriptions.
+    let Some(objects) = listed_objects(source) else {
+        return false;
+    };
+    let has_object = |name| objects.iter().any(|object| object.as_str() == Some(name));
+    !has_object("gcode")
+        && has_object("toolhead")
+        && has_object("gcode_move")
+        && motor_motion_idle(source).is_some()
+        && EXTRUSION_COMMANDS.iter().all(|&command| {
+            !objects
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|object| gcode_macro_overrides(object, command))
+                && (matches!(command, "M83" | "M221") || need_command(source, command).is_ok())
+        })
 }
 
 pub(super) fn extrusion_limit_mm(source: &raw::DetailState, name: &str) -> Option<f64> {
@@ -552,8 +575,8 @@ pub(in crate::integrations::moonraker) fn build_request(
             ..
         } => {
             require_idle()?;
-            for c in EXTRUSION_COMMANDS {
-                need_command(source, c)?;
+            if !extrusion_supported(source) {
+                return Err(E::Unsupported);
             }
             let name = target_device(control)?;
             let nozzle = objects.get(name).ok_or(E::StaleResource)?;
