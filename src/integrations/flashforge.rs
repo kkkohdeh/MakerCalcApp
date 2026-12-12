@@ -2516,6 +2516,7 @@ pub(crate) async fn run_driver_with_thumbnail(
         },
     ));
 
+    let peer = state_sender.borrow().lan_peer.clone();
     let mut consecutive_failures: u32 = 0;
 
     loop {
@@ -2529,7 +2530,14 @@ pub(crate) async fn run_driver_with_thumbnail(
             .header("Content-Type", "application/json")
             .body(body.to_string());
 
-        let poll_result = match request.send().await {
+        let response = async {
+            if consecutive_failures > 0 || !state_sender.borrow().telemetry_ready {
+                peer.check(&host, port).await?;
+            }
+            request.send().await.map_err(|error| error.to_string())
+        }
+        .await;
+        let poll_result = match response {
             Ok(response) => {
                 if response.status().is_success() {
                     match bounded_flashforge_body(response, 1024 * 1024).await {
@@ -2553,7 +2561,7 @@ pub(crate) async fn run_driver_with_thumbnail(
                     )))
                 }
             }
-            Err(e) => Err(FlashforgeError::Transport(e.to_string())),
+            Err(e) => Err(FlashforgeError::Transport(e)),
         };
 
         match poll_result {

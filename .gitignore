@@ -10,6 +10,11 @@
 !/test/cloud/planner/
 /test/cloud/planner/*
 !/test/cloud/planner/test.rs
+!/test/discovery/
+/test/discovery/*
+!/test/discovery/recovery/
+/test/discovery/recovery/*
+!/test/discovery/recovery/test.rs
 /Vault/
 /.github/
 /contracts/

@@ -336,8 +336,11 @@ pub(crate) async fn verify_discovered_printer(
 
 impl EdgeActor {
     async fn run(mut self) {
+        let mut learn = tokio::time::interval(Duration::from_secs(10));
+        learn.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
+                _ = learn.tick() => self.learn_lan_peers().await,
                 changed = self.shutdown.changed() => {
                     if changed.is_err() || *self.shutdown.borrow() {
                         self.stop_all().await;
@@ -352,6 +355,39 @@ impl EdgeActor {
                     self.handle_command(command).await;
                 }
             }
+        }
+    }
+
+    async fn learn_lan_peers(&mut self) {
+        let pending = self.config.printers.iter().filter_map(|p| {
+            let task = self.drivers.get(&p.local_id)?;
+            Some((p.local_id, p.connection.host.as_str(), &task.receiver))
+        });
+        let learned = match crate::discovery::recovery::learn(pending).await {
+            Ok(learned) => learned,
+            Err(reason) => return self.emit(reason),
+        };
+        if learned.is_empty() {
+            return;
+        }
+        match self
+            .persist_candidate(move |mut config| {
+                for p in &mut config.printers {
+                    p.lan_peer = p.lan_peer.or_else(|| learned.get(&p.local_id).copied());
+                }
+                Ok(config)
+            })
+            .await
+        {
+            Ok(config) => {
+                self.config = config;
+                for p in &self.config.printers {
+                    if let (Some(task), Some(key)) = (self.drivers.get(&p.local_id), p.lan_peer) {
+                        task.receiver.borrow().lan_peer.remember(key);
+                    }
+                }
+            }
+            Err(_) => self.emit(crate::i18n::t!("printers.recovery.store_error")),
         }
     }
 
@@ -579,6 +615,9 @@ impl EdgeActor {
         };
         self.next_generation = next_generation;
         let mut initial_state = PrinterState::new(printer.local_id);
+        if let Some(key) = printer.lan_peer {
+            initial_state.lan_peer.remember(key);
+        }
         let capture = self
             .notice_captures
             .entry(printer.local_id)

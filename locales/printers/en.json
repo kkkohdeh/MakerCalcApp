@@ -128,6 +128,11 @@
       "limited": "Partial data",
       "error": "Could not load the data"
     },
+    "recovery": {
+      "changed": "Could not confirm that this IP belongs to the printer. Check the connection and search again.",
+      "store_error": "Could not save the printer's local network reference.",
+      "unavailable": "Windows could not read local network connections."
+    },
     "finder": {
       "searching": "Searching…",
       "ready": "Ready to search",

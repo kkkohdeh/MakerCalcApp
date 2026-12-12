@@ -26,6 +26,7 @@ pub(crate) enum LanConnection {
 
 #[derive(Clone, Debug)]
 pub(crate) struct PrinterState {
+    pub(crate) lan_peer: crate::discovery::recovery::LanPeer,
     pub(crate) notifications: Option<crate::shared::notifications::NoticeCapture>,
     pub(crate) history_capture: Option<crate::history::Capture>,
     pub(crate) native_history: Option<crate::history::NativeHistory>,
@@ -257,6 +258,7 @@ impl PrinterState {
 
     pub(crate) fn new(id: LocalPrinterId) -> Self {
         Self {
+            lan_peer: Default::default(),
             notifications: None,
             history_capture: None,
             native_history: None,

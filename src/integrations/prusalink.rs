@@ -672,6 +672,13 @@ pub(crate) async fn run_driver(
             }
             result = async {
                 tokio::time::sleep_until(next_poll).await;
+                let reconnect = {
+                    let current = state.borrow();
+                    (!current.telemetry_ready).then(|| current.lan_peer.clone())
+                };
+                if let Some(peer) = reconnect {
+                    peer.check(&host, port).await.map_err(|_| ReadError::Unreachable)?;
+                }
                 session.poll().await
             } => result,
         };

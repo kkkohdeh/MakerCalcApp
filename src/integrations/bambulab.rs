@@ -187,6 +187,10 @@ impl Session<'_> {
         serial: &str,
         access_code: &str,
     ) -> (mqtt::Error, bool) {
+        let peer = self.state_sender.borrow().lan_peer.clone();
+        if let Err(error) = peer.check(host, port).await {
+            return (mqtt::Error::Network(error), false);
+        }
         let mut connection = match mqtt::Connection::open(host, port, serial, access_code).await {
             Ok(connection) => connection,
             Err(error) => return (error, false),

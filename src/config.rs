@@ -52,6 +52,8 @@ pub(crate) struct PersistedConfig {
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct PrinterConfig {
     pub(crate) local_id: LocalPrinterId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) lan_peer: Option<[u8; 32]>,
     pub(crate) name: String,
     #[serde(default)]
     pub(crate) remote_physical: bool,
@@ -302,6 +304,7 @@ impl PersistedConfig {
         };
         self.printers.push(PrinterConfig {
             local_id,
+            lan_peer: None,
             name: draft.name.trim().to_owned(),
             remote_physical: draft.remote_physical,
             connection: MoonrakerConnection {
@@ -434,6 +437,9 @@ impl PersistedConfig {
             .ok_or_else(|| ConfigError::Validation("la impresora ya no existe".to_owned()))?;
 
         printer.name = draft.name.trim().to_owned();
+        if printer.connection.host != draft.host.trim() || printer.connection.protocol != protocol {
+            printer.lan_peer = None;
+        }
         printer.remote_physical = draft.remote_physical;
         printer.connection.protocol = protocol;
         if protocol != Protocol::Moonraker {

@@ -105,6 +105,47 @@ pub(super) fn interfaces() -> Result<Vec<NetworkInterface>, String> {
     Err(t!("printers.discovery.errors.interfaces_limit").into_owned())
 }
 
+pub(super) fn neighbors() -> Result<Vec<recovery::Neighbor>, String> {
+    let mut table = std::ptr::null_mut();
+    // SAFETY: Windows allocates the IPv4 table. Copy rows before releasing it once.
+    let result = unsafe { GetIpNetTable2(AF_INET, &mut table) };
+    if result == windows_sys::Win32::Foundation::ERROR_NOT_FOUND {
+        return Ok(Vec::new());
+    }
+    if result != 0 || table.is_null() {
+        return Err(t!("printers.recovery.unavailable").into_owned());
+    }
+    // SAFETY: Table is the first element of a variable length array with NumEntries rows.
+    let entries = unsafe {
+        let count = (*table).NumEntries as usize;
+        let rows = std::slice::from_raw_parts(
+            std::ptr::addr_of!((*table).Table).cast::<MIB_IPNET_ROW2>(),
+            count,
+        );
+        let peers = rows
+            .iter()
+            .filter_map(|row| {
+                if row.PhysicalAddressLength != 6
+                    || row.Anonymous.Flags & 3 != 0
+                    || ![NlnsReachable, NlnsStale, NlnsDelay, NlnsProbe].contains(&row.State)
+                {
+                    return None;
+                }
+                let ip = Ipv4Addr::from(row.Address.Ipv4.sin_addr.S_un.S_addr.to_ne_bytes());
+                recovery::Neighbor::new(
+                    ip,
+                    row.InterfaceIndex,
+                    row.PhysicalAddress[..6].try_into().ok()?,
+                    row.State == NlnsReachable,
+                )
+            })
+            .collect();
+        FreeMibTable(table.cast());
+        peers
+    };
+    Ok(entries)
+}
+
 pub(super) fn multicast_interface(
     socket: &std::net::UdpSocket,
     ip: Ipv4Addr,

@@ -823,6 +823,7 @@ enum NativeEvent {
 
 #[cfg(windows)]
 mod native;
+pub(crate) mod recovery;
 
 async fn flashforge_udp(
     ip: Ipv4Addr,

@@ -574,6 +574,11 @@ async fn connect_once(
     camera_io: &mut CameraIo,
     generation: u64,
 ) -> Result<(), MoonrakerError> {
+    state
+        .lan_peer
+        .check(&config.connection.host, config.connection.port)
+        .await
+        .map_err(MoonrakerError::Transport)?;
     let request = handshake_request(config)?;
     let websocket_config = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE_BYTES))
