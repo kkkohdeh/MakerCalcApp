@@ -114,6 +114,39 @@ impl Network {
         let peer = records.next()?;
         (peer.reachable && records.next().is_none()).then_some(peer.fingerprint)
     }
+
+    fn announcement_interface(
+        &self,
+        old: Ipv4Addr,
+        expected: Fingerprint,
+    ) -> Option<&NetworkInterface> {
+        if self
+            .neighbors
+            .iter()
+            .any(|n| n.fingerprint == expected && (n.ip != old || n.reachable))
+        {
+            return None;
+        }
+        let (index, _) = self.route(old)?;
+        self.interfaces.iter().find(|nic| nic.index == index)
+    }
+
+    fn candidate(&self, old: Ipv4Addr, expected: Fingerprint) -> Result<Ipv4Addr, String> {
+        let mut matches = self
+            .neighbors
+            .iter()
+            .filter(|n| n.fingerprint == expected && (n.ip != old || n.reachable));
+        let first = matches
+            .next()
+            .ok_or_else(|| t!("printers.recovery.missing").into_owned())?;
+        if matches.next().is_some() || self.route(first.ip).map(|r| r.0) != Some(first.index) {
+            return Err(t!("printers.recovery.ambiguous").into_owned());
+        }
+        if first.ip == old {
+            return Err(t!("printers.recovery.unchanged").into_owned());
+        }
+        Ok(first.ip)
+    }
 }
 
 pub(crate) async fn learn<'a>(
@@ -178,6 +211,73 @@ async fn verify(ip: Ipv4Addr, port: u16, expected: Fingerprint) -> Result<(), St
         return Err(changed());
     }
     Ok(())
+}
+
+async fn locate(old: Ipv4Addr, port: u16, peer: Fingerprint) -> Result<Ipv4Addr, String> {
+    let mut network = Network::read().await?;
+    if let Some(nic) = network.announcement_interface(old, peer) {
+        // The neighbor cache may be empty after reboot. An announcement alone is never a match.
+        let mut view = super::DiscoveryView::default();
+        let (sender, _) = tokio::sync::watch::channel(Arc::new(view.clone()));
+        super::announcements(nic, &mut view, &sender).await;
+        network = Network::read().await?;
+    }
+    let ip = network.candidate(old, peer)?;
+    verify(ip, port, peer).await?;
+    Ok(ip)
+}
+
+pub(crate) async fn confirm(
+    printer: Option<&crate::config::PrinterConfig>,
+    draft: &crate::config::PrinterDraft,
+) -> bool {
+    let Some(printer) = printer else { return false };
+    let connection = &printer.connection;
+    let (Some(peer), Some(old), Some(new)) = (
+        printer.lan_peer,
+        literal(&connection.host),
+        literal(&draft.host),
+    ) else {
+        return false;
+    };
+    draft.protocol == Some(connection.protocol)
+        && draft.tls == connection.tls
+        && draft.port == connection.port
+        && new != old
+        && verify(new, draft.port, peer).await.is_ok()
+        && Network::read()
+            .await
+            .and_then(|network| network.candidate(old, peer))
+            == Ok(new)
+}
+
+impl super::DiscoveryHandle {
+    pub(crate) async fn find_peer(
+        &self,
+        old: Ipv4Addr,
+        port: u16,
+        peer: Fingerprint,
+    ) -> Result<Ipv4Addr, String> {
+        let permit = self
+            .single
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| t!("printers.recovery.busy").into_owned())?;
+        let (mut send, receive) = tokio::sync::oneshot::channel();
+        let mut shutdown = self.shutdown.clone();
+        self.runtime.spawn(async move {
+            let _permit = permit;
+            tokio::select! {
+                biased;
+                _ = send.closed() => {}
+                _ = super::stopped(&mut shutdown) => {}
+                result = locate(old, port, peer) => { let _ = send.send(result); }
+            }
+        });
+        receive
+            .await
+            .map_err(|_| t!("printers.recovery.unavailable").into_owned())?
+    }
 }
 
 #[cfg(test)]

@@ -52,6 +52,7 @@ pub(crate) enum EdgeAction {
     UpdatePrinter {
         id: LocalPrinterId,
         draft: PrinterDraft,
+        recovered_session: Option<u64>,
     },
     #[cfg_attr(not(test), allow(dead_code))]
     UpdatePrinterMetadata {
@@ -80,7 +81,7 @@ impl std::fmt::Debug for EdgeAction {
                 .field("trusted_lan", &draft.trusted_lan)
                 .field("api_key", &"[REDACTED]")
                 .finish(),
-            Self::UpdatePrinter { id, draft } => f
+            Self::UpdatePrinter { id, draft, .. } => f
                 .debug_struct("UpdatePrinter")
                 .field("id", id)
                 .field("name", &draft.name)
@@ -457,10 +458,28 @@ impl EdgeActor {
                     Err(error) => self.emit_sanitized_err("No se pudo guardar la impresora", error),
                 }
             }
-            EdgeAction::UpdatePrinter { id, draft } => {
+            EdgeAction::UpdatePrinter {
+                id,
+                draft,
+                recovered_session,
+            } => {
+                if let Some(generation) = recovered_session {
+                    let printer = self.config.printers.iter().find(|p| p.local_id == id);
+                    let valid = self
+                        .drivers
+                        .get(&id)
+                        .is_some_and(|d| d.generation == generation)
+                        && crate::discovery::recovery::confirm(printer, &draft).await;
+                    if !valid {
+                        let _ = reply.send(Err(
+                            crate::i18n::t!("printers.recovery.changed").into_owned()
+                        ));
+                        return;
+                    }
+                }
                 let result = self
                     .persist_candidate(move |mut candidate| {
-                        candidate.update_printer(id, draft)?;
+                        candidate.update_printer(id, draft, recovered_session.is_some())?;
                         Ok(candidate)
                     })
                     .await;
@@ -471,14 +490,9 @@ impl EdgeActor {
                         if let Some(capture) = self.notice_captures.get(&id) {
                             capture.cancel_disconnect();
                         }
-                        if let Some(printer) = self
-                            .config
-                            .printers
-                            .iter()
-                            .find(|p| p.local_id == id)
-                            .cloned()
-                        {
-                            self.start_driver(printer);
+                        let updated = self.config.printers.iter().find(|p| p.local_id == id);
+                        if let Some(printer) = updated {
+                            self.start_driver(printer.clone());
                         }
                         self.refresh_registries();
                         self.emit("Impresora actualizada");

@@ -129,9 +129,19 @@
       "error": "No se pudieron cargar los datos"
     },
     "recovery": {
+      "find": "Buscar nueva IP",
+      "reenter": "Has cambiado la dirección manualmente. Vuelve a escribir las credenciales o usa Buscar nueva IP para verificar el destino.",
+      "review": "Posible cambio de %{old} a %{new}. Comprueba la IP en la impresora antes de guardar. Conservarás su historial.",
+      "apply": "Usar %{ip}",
+      "unknown": "Todavía no hay una referencia de red para esta impresora. Comprueba su IP en la pantalla e introdúcela manualmente. Se aprenderá tras conectar en la misma red local.",
+      "missing": "Windows aún no ve esta impresora en sus redes locales. Comprueba el cable o el Wi-Fi, o introduce la IP que muestra la impresora.",
+      "ambiguous": "Hay varias direcciones o redes posibles. Comprueba la IP en la impresora y escríbela manualmente.",
+      "unchanged": "Windows sigue viendo la impresora en la IP guardada. No hace falta cambiarla.",
       "changed": "No se pudo confirmar que la IP corresponda a esta impresora. Comprueba la conexión y vuelve a buscar.",
+      "occupied": "Otra impresora ya usa esa dirección y puerto.",
       "store_error": "No se pudo guardar la referencia de red local de la impresora.",
-      "unavailable": "Windows no pudo consultar las conexiones de red local."
+      "unavailable": "Windows no pudo consultar las conexiones de red local.",
+      "busy": "Ya hay una búsqueda de red en curso. Inténtalo cuando termine."
     },
     "finder": {
       "searching": "Buscando…",

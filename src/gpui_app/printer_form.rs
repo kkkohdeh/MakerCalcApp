@@ -30,6 +30,7 @@ use super::feedback::{ToastKind, log_config_operation};
 
 #[derive(Clone)]
 pub(crate) struct PrinterForm {
+    recovery: Option<(u64, std::net::Ipv4Addr)>,
     pub(crate) editing: Option<LocalPrinterId>,
     pub(crate) protocol: Protocol,
     pub(crate) build_area_light: Entity<InputState>,
@@ -68,9 +69,14 @@ pub(super) fn same_printer_endpoint(
 pub(super) fn printer_save_action(
     editing: Option<LocalPrinterId>,
     draft: PrinterDraft,
+    recovered_session: Option<u64>,
 ) -> EdgeAction {
     match editing {
-        Some(id) => EdgeAction::UpdatePrinter { id, draft },
+        Some(id) => EdgeAction::UpdatePrinter {
+            id,
+            draft,
+            recovered_session,
+        },
         None => EdgeAction::AddPrinter(draft),
     }
 }
@@ -79,6 +85,7 @@ impl MakerCalcGpuiApp {
     pub(super) fn empty_printer_form(window: &mut Window, cx: &mut Context<Self>) -> PrinterForm {
         PrinterForm {
             editing: None,
+            recovery: None,
             protocol: Protocol::Moonraker,
             build_area_light: cx.new(|cx| {
                 InputState::new(window, cx).placeholder(t!("printers.form.light_area.placeholder"))
@@ -168,6 +175,7 @@ impl MakerCalcGpuiApp {
         self.mutation_error = None;
         self.printer_form = Some(PrinterForm {
             editing: Some(id),
+            recovery: None,
             protocol: view.protocol,
             build_area_light: cx.new(|cx| {
                 InputState::new(window, cx).default_value(
@@ -217,6 +225,113 @@ impl MakerCalcGpuiApp {
         });
         self.printer_form_focus.focus(window, cx);
         cx.notify();
+    }
+
+    fn find_new_ip(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.printer_form.as_mut() else {
+            return;
+        };
+        let Some(printer) = form.editing.and_then(|id| self.printers.get(&id)) else {
+            return;
+        };
+        if self.mutation_pending || self.finder_task.is_some() || self.finder.is_some() {
+            return;
+        }
+        let Some(old) = crate::discovery::recovery::literal(&printer.host) else {
+            return;
+        };
+        let Some(peer) = printer.state.lan_peer.known() else {
+            self.mutation_error = Some(t!("printers.recovery.unknown").into_owned());
+            cx.notify();
+            return;
+        };
+        self.mutation_error = None;
+        form.recovery = None;
+        let session = printer.session_generation;
+        let port = printer.port;
+        let discovery = self.discovery.clone();
+        self.finder_generation += 1;
+        let generation = self.finder_generation;
+        self.finder_task = Some(cx.spawn(async move |app, cx| {
+            let result = discovery.find_peer(old, port, peer).await;
+            let _ = app.update(cx, |app, cx| {
+                if app.finder_generation != generation {
+                    return;
+                }
+                app.finder_task = None;
+                if let Some(form) = app.printer_form.as_mut()
+                    && let Some(printer) = form.editing.and_then(|id| app.printers.get(&id))
+                    && printer.session_generation == session
+                    && !app.mutation_pending
+                {
+                    match result {
+                        Ok(ip) => form.recovery = Some((session, ip)),
+                        Err(error) => app.mutation_error = Some(error),
+                    }
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn render_recovery(&self, form: &PrinterForm, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let printer = self.printers.get(&form.editing?)?;
+        if printer.protocol != form.protocol
+            || crate::discovery::recovery::literal(&printer.host).is_none()
+        {
+            return None;
+        }
+        let searching = self.finder_task.is_some();
+        let label = if searching {
+            t!("printers.finder.searching")
+        } else {
+            t!("printers.recovery.find")
+        };
+        let suggestion = form
+            .recovery
+            .filter(|(generation, _)| *generation == printer.session_generation);
+        let panel = v_flex()
+            .gap_2()
+            .child(
+                Button::new("printer-find-new-ip")
+                    .outline()
+                    .small()
+                    .label(label.into_owned())
+                    .disabled(self.mutation_pending || searching)
+                    .on_click(cx.listener(|app, _, _, cx| app.find_new_ip(cx))),
+            )
+            .when_some(suggestion, |panel, (_, ip)| {
+                let chosen = form.host.read(cx).value().as_ref() == ip.to_string();
+                let description =
+                    t!("printers.recovery.review", old = &printer.host, new = ip).into_owned();
+                panel
+                    .child(
+                        super::components::field::description(cx)
+                            .whitespace_normal()
+                            .child(description),
+                    )
+                    .when(!chosen, |panel| {
+                        panel.child(
+                            Button::new("printer-use-new-ip")
+                                .small()
+                                .label(t!("printers.recovery.apply", ip = ip).into_owned())
+                                .disabled(self.mutation_pending)
+                                .on_click(cx.listener(move |app, _, window, cx| {
+                                    if let Some(form) = &app.printer_form
+                                        && form.recovery == suggestion
+                                        && !app.mutation_pending
+                                    {
+                                        form.host.update(cx, |input, cx| {
+                                            input.set_value(ip.to_string(), window, cx)
+                                        });
+                                        cx.notify();
+                                    }
+                                })),
+                        )
+                    })
+            });
+        Some(panel.into_any_element())
     }
 
     pub(super) fn close_printer_form(&mut self, cx: &mut Context<Self>) {
@@ -272,7 +387,10 @@ impl MakerCalcGpuiApp {
     }
 
     pub(super) fn submit_new_printer(&mut self, cx: &mut Context<Self>) {
-        if self.mutation_pending || self.searching_printer() {
+        if self.mutation_pending
+            || self.searching_printer()
+            || (self.finder.is_none() && self.finder_task.is_some())
+        {
             return;
         }
         let Some(form) = self.printer_form.as_mut() else {
@@ -402,11 +520,14 @@ impl MakerCalcGpuiApp {
             protocol: Some(form.protocol),
             light_bindings,
         };
-        if form.editing.is_none()
-            && let Some((&existing_id, existing_printer)) = self
-                .printers
-                .iter()
-                .find(|(_, printer)| same_printer_endpoint(&draft, &printer.connection_view))
+        let recovered_session = form
+            .recovery
+            .and_then(|(session, ip)| (draft.host.trim() == ip.to_string()).then_some(session));
+        if let Some((&existing_id, existing_printer)) =
+            self.printers.iter().find(|(id, printer)| {
+                Some(**id) != form.editing
+                    && same_printer_endpoint(&draft, &printer.connection_view)
+            })
         {
             let existing_name = existing_printer.name.clone();
             form.duplicate_match = Some((existing_id, existing_name.clone()));
@@ -431,7 +552,7 @@ impl MakerCalcGpuiApp {
                 if let Some(candidate) = discovered {
                     crate::edge::verify_discovered_printer(&candidate, &draft).await?;
                 }
-                let action = printer_save_action(log_id, draft);
+                let action = printer_save_action(log_id, draft, recovered_session);
                 let (reply, response) = tokio::sync::oneshot::channel();
                 actions
                     .try_send(EdgeCommand { action, reply })
@@ -697,6 +818,9 @@ impl MakerCalcGpuiApp {
                                             ),
                                         )
                                     })
+                                    .when(finder.is_none() && !is_discovered, |panel| {
+                                        panel.children(self.render_recovery(form, cx))
+                                    })
                                     .child(credentials)
                                     .when(remote_supported, |panel| {
                                         panel.child(
@@ -831,7 +955,11 @@ impl MakerCalcGpuiApp {
                                                         t!("printers.form.save_new").into_owned()
                                                     },
                                                 )
-                                                .disabled(self.mutation_pending)
+                                                .disabled(
+                                                    self.mutation_pending
+                                                        || (self.finder.is_none()
+                                                            && self.finder_task.is_some()),
+                                                )
                                                 .on_click(cx.listener(|app, _, _, cx| {
                                                     app.submit_new_printer(cx)
                                                 })),

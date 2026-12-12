@@ -368,6 +368,7 @@ impl PersistedConfig {
         &mut self,
         id: LocalPrinterId,
         draft: PrinterDraft,
+        recovered: bool,
     ) -> Result<(), ConfigError> {
         validate_name(&draft.name)?;
         validate_host(&draft.host)?;
@@ -377,15 +378,38 @@ impl PersistedConfig {
             ));
         }
 
-        let (existing_protocol, existing_auth) = self
+        let current = self
             .printers
             .iter()
             .find(|printer| printer.local_id == id)
-            .map(|printer| (printer.connection.protocol, printer.connection.auth.clone()))
             .ok_or_else(|| ConfigError::Validation("la impresora ya no existe".to_owned()))?;
-
+        let existing_protocol = current.connection.protocol;
+        let existing_auth = current.connection.auth.clone();
         let protocol = draft.protocol();
+        if !recovered
+            && current.connection.host != draft.host.trim()
+            && matches!(existing_auth, MoonrakerAuth::ApiKey { .. })
+            && draft.api_key.is_none()
+            && !(protocol == Protocol::Moonraker && draft.trusted_lan)
+        {
+            return Err(ConfigError::Validation(
+                crate::i18n::t!("printers.recovery.reenter").into_owned(),
+            ));
+        }
 
+        if self.printers.iter().any(|other| {
+            other.local_id != id
+                && other
+                    .connection
+                    .host
+                    .eq_ignore_ascii_case(draft.host.trim())
+                && other.connection.port == draft.port
+                && other.connection.protocol == protocol
+        }) {
+            return Err(ConfigError::Validation(
+                crate::i18n::t!("printers.recovery.occupied").into_owned(),
+            ));
+        }
         let auth = match (protocol, draft.trusted_lan, draft.api_key) {
             (Protocol::Bambulab, _, Some(key)) if bambu_credentials(&key).is_none() => {
                 return Err(bambu_credential_error());
@@ -437,7 +461,10 @@ impl PersistedConfig {
             .ok_or_else(|| ConfigError::Validation("la impresora ya no existe".to_owned()))?;
 
         printer.name = draft.name.trim().to_owned();
-        if printer.connection.host != draft.host.trim() || printer.connection.protocol != protocol {
+        if !recovered
+            && (printer.connection.host != draft.host.trim()
+                || printer.connection.protocol != protocol)
+        {
             printer.lan_peer = None;
         }
         printer.remote_physical = draft.remote_physical;

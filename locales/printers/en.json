@@ -129,9 +129,19 @@
       "error": "Could not load the data"
     },
     "recovery": {
+      "find": "Find new IP",
+      "reenter": "You changed the address manually. Enter the credentials again or use Find new IP to verify the destination.",
+      "review": "The IP may have changed from %{old} to %{new}. Check the IP on the printer before saving. Its history will be preserved.",
+      "apply": "Use %{ip}",
+      "unknown": "No network reference is available for this printer yet. Check its display and enter the IP manually. The app will learn it after connecting on the same local network.",
+      "missing": "Windows cannot see this printer on its local networks yet. Check the cable or Wi-Fi, or enter the IP shown on the printer.",
+      "ambiguous": "Several addresses or networks are possible. Check the IP on the printer and enter it manually.",
+      "unchanged": "Windows still sees the printer at its saved IP. No change is needed.",
       "changed": "Could not confirm that this IP belongs to the printer. Check the connection and search again.",
+      "occupied": "Another printer already uses that address and port.",
       "store_error": "Could not save the printer's local network reference.",
-      "unavailable": "Windows could not read local network connections."
+      "unavailable": "Windows could not read local network connections.",
+      "busy": "A network search is already running. Try again when it finishes."
     },
     "finder": {
       "searching": "Searching…",
