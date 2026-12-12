@@ -976,6 +976,3 @@ impl MakerCalcGpuiApp {
         self.close_material_editor(cx);
     }
 }
-
-#[cfg(test)]
-pub(super) use material_controls_tests::open_test_material_editor;

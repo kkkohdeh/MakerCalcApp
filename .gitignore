@@ -4,7 +4,12 @@
 /.reference/
 /.agents/
 /docs/
-/test/
+/test/*
+!/test/cloud/
+/test/cloud/*
+!/test/cloud/planner/
+/test/cloud/planner/*
+!/test/cloud/planner/test.rs
 /Vault/
 /.github/
 /contracts/

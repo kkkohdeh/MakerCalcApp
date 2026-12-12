@@ -73,6 +73,12 @@ pub(super) struct InFlight {
     pub(super) sent_at: Instant,
 }
 
+#[cfg(test)]
+#[path = "../../test/cloud/planner/test.rs"]
+mod counters;
+#[cfg(test)]
+use counters::WorkCounts;
+
 pub(super) struct Planner {
     pub(super) records: BTreeMap<LocalPrinterId, DeliveryRecord>,
     pub(super) cursor_after: Option<LocalPrinterId>,
