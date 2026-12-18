@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -28,7 +28,7 @@ use crate::shared::thumbnail::ThumbnailError;
 use crate::shared::workspace::{
     DetailIo, DetailRequest, DetailState, FileDetails, HeaterKind, HistoryTotals, LightRole,
     OperationIo, OperationState, PrinterAction, PrinterActionKind, PrinterFile, ReadResult,
-    ReadStatus, ResourceId, Support,
+    ReadStatus, ResourceId, Support, UploadValidationError, validate_upload,
 };
 use crate::state::{
     LanConnection, LocalPrinterId, PrintStatus, PrinterState, ValidationError, sanitize_filename,
@@ -2164,7 +2164,7 @@ async fn run_detail_handler(
                             port,
                             &serial_number,
                             &check_code,
-                            &source,
+                            source,
                             &destination,
                             &operation_io,
                         )
@@ -2279,12 +2279,19 @@ async fn upload_flashforge_gcode(
     port: u16,
     serial_number: &str,
     check_code: &str,
-    source: &Path,
+    source: PathBuf,
     destination: &str,
     operation_io: &OperationIo,
 ) {
-    let length = match crate::shared::workspace::validate_upload(source, destination) {
-        Ok(len) => len,
+    let filename = destination.to_owned();
+    let checked = tokio::task::spawn_blocking(move || {
+        let length = validate_upload(&source, &filename)?;
+        Ok((source, filename, length))
+    })
+    .await
+    .unwrap_or(Err(UploadValidationError::Unreadable));
+    let (source, filename, length) = match checked {
+        Ok(file) => file,
         Err(err) => {
             let _ = operation_io.state.send_replace(OperationState::Rejected {
                 action: PrinterActionKind::UploadFile,
@@ -2312,7 +2319,7 @@ async fn upload_flashforge_gcode(
     let stream = ReaderStream::new(file);
     let body = reqwest::Body::wrap_stream(stream);
     let part = match reqwest::multipart::Part::stream_with_length(body, length)
-        .file_name(destination.to_owned())
+        .file_name(filename)
         .mime_str("application/octet-stream")
     {
         Ok(p) => p,
