@@ -112,33 +112,27 @@ impl MakerCalcGpuiApp {
 
     fn upload_target(&self, id: LocalPrinterId) -> Option<UploadTarget> {
         let printer = self.printers.get(&id)?;
+        let formats = printer.detail_state.capabilities.upload_files.formats();
         (self.selected == Some(id)
             && self.detail_tab == DetailTab::Files
             && printer.state.connection == LanConnection::Connected
             && printer.state.telemetry_ready
-            && !printer
-                .detail_state
-                .capabilities
-                .upload_files
-                .formats()
-                .is_empty()
+            && !formats.is_empty()
             && printer.operation_state.allows_actions()
             && !printer.operation_state.is_pending())
-        .then_some(UploadTarget {
+        .then(|| UploadTarget {
             printer: id,
             session: printer.session_generation,
             epoch: printer.state.connection_epoch,
-            formats: printer
-                .detail_state
-                .capabilities
-                .upload_files
-                .formats()
-                .to_vec(),
+            formats: formats.to_vec(),
         })
     }
 
-    fn upload_input_available(&self, id: LocalPrinterId) -> bool {
-        !self.file_picker_open && self.upload_target(id).is_some() && self.upload_dialogs_clear()
+    fn upload_input_target(&self, id: LocalPrinterId) -> Option<UploadTarget> {
+        if self.file_picker_open || !self.upload_dialogs_clear() {
+            return None;
+        }
+        self.upload_target(id)
     }
 
     pub(super) fn upload_dialogs_clear(&self) -> bool {
@@ -166,10 +160,9 @@ impl MakerCalcGpuiApp {
         id: LocalPrinterId,
         cx: &mut Context<Self>,
     ) {
-        if !self.upload_input_available(id) {
+        let Some(target) = self.upload_input_target(id) else {
             return;
-        }
-        let target = self.upload_target(id).expect("checked upload target");
+        };
         self.mutation_error = None;
         self.file_picker_open = true;
         cx.notify();
@@ -198,14 +191,13 @@ impl MakerCalcGpuiApp {
     }
 
     fn drop_print_file(&mut self, id: LocalPrinterId, paths: &[PathBuf], cx: &mut Context<Self>) {
-        if !self.upload_input_available(id) {
+        let Some(target) = self.upload_input_target(id) else {
             return;
-        }
+        };
         if paths.len() != 1 {
             self.upload_error(t!("files.upload.error.one_file").into_owned(), cx);
             return;
         }
-        let target = self.upload_target(id).expect("checked upload target");
         self.file_picker_open = true;
         self.mutation_error = None;
         self.prepare_upload(target, paths[0].clone(), cx);
@@ -352,17 +344,12 @@ pub(super) fn drop_area(
         }))
         .on_drag_move(
             cx.listener(move |app, event: &DragMoveEvent<ExternalPaths>, _, cx| {
-                let active = enabled
-                    && app.upload_input_available(printer)
-                    && event.bounds.contains(&event.event.position);
-                let next = active.then(|| {
-                    app.printers.get(&printer).is_some_and(|entry| {
-                        offer_matches(
-                            event.drag(cx).paths(),
-                            entry.detail_state.capabilities.upload_files.formats(),
-                        )
-                    })
-                });
+                let next = if enabled && event.bounds.contains(&event.event.position) {
+                    app.upload_input_target(printer)
+                        .map(|target| offer_matches(event.drag(cx).paths(), &target.formats))
+                } else {
+                    None
+                };
                 if moving.read(cx).offer.map(|(valid, _)| valid) != next {
                     let now = cx.background_executor().now();
                     moving.update(cx, |state, _| state.offer = next.map(|valid| (valid, now)));
