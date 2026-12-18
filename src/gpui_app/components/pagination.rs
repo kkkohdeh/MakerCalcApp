@@ -87,7 +87,7 @@ impl RenderOnce for Pagination {
             .refine_style(&self.style)
             .child(
                 h_flex()
-                    .id((id.clone(), "content"))
+                    .id((id, "content"))
                     .test_support()
                     .role(Role::List)
                     .items_center()

@@ -110,7 +110,7 @@ pub(in crate::gpui_app) trait TooltipExt:
                         }
                     }
                     if active && moved && !state.read(cx).suppressed {
-                        show(state.entity_id(), bounds, build.clone(), window, cx);
+                        show(state.entity_id(), bounds, build, window, cx);
                     }
                     if state.read(cx).escape.is_none() {
                         let overlay =
@@ -155,11 +155,8 @@ pub(in crate::gpui_app) trait TooltipExt:
                     (state, bounds, hitbox)
                 },
                 move |_, (state, bounds, hitbox), window, _| {
-                    let state = state.clone();
-                    let build = paint_build.clone();
                     let hover_state = state.clone();
                     let exit_state = state.clone();
-                    let hitbox = hitbox.clone();
                     window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
                         if phase != DispatchPhase::Bubble {
                             return;
@@ -173,7 +170,13 @@ pub(in crate::gpui_app) trait TooltipExt:
                                 state.suppressed = false;
                             });
                             if active {
-                                show(hover_state.entity_id(), bounds, build.clone(), window, cx);
+                                show(
+                                    hover_state.entity_id(),
+                                    bounds,
+                                    paint_build.clone(),
+                                    window,
+                                    cx,
+                                );
                             } else {
                                 request_hide(hover_state.entity_id(), window, cx);
                             }

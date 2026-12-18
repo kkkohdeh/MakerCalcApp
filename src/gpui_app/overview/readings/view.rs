@@ -253,7 +253,7 @@ fn row(
                 .flex_1()
                 .min_w_0()
                 .whitespace_normal()
-                .child(label.clone()),
+                .child(label),
         )
         .when(
             matches!(field.value, Value::Xyz(_) | Value::Xy(_)),

@@ -800,7 +800,7 @@ impl Projection {
                     raw::DetailRequest::PreviewFile {
                         key: preview_key,
                         root: "gcodes".to_owned(),
-                        path: path.clone(),
+                        path,
                         offset: 0,
                     },
                 ]

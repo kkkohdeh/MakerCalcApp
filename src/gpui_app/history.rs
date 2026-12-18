@@ -481,7 +481,7 @@ pub(super) fn history_panel(
     let app = cx.entity().downgrade();
     let state_label = selected_state.map_or_else(
         || t!("history.filters.all_states").into_owned(),
-        |state| print_status_label(state).to_string(),
+        print_status_label,
     );
     let error = printer
         .local_history
@@ -557,7 +557,7 @@ pub(super) fn history_panel(
                                 ] {
                                     let label = state.map_or_else(
                                         || t!("history.filters.all_states").into_owned(),
-                                        |state| print_status_label(state).to_string(),
+                                        print_status_label,
                                     );
                                     let app = app.clone();
                                     menu = menu.item(
@@ -659,7 +659,6 @@ pub(super) fn history_panel(
                             if table.read(cx).delegate().width_matches(width) {
                                 return;
                             }
-                            let table = table.clone();
                             cx.defer(move |cx| {
                                 table.update(cx, |state, cx| {
                                     if state.delegate_mut().resize(width) {

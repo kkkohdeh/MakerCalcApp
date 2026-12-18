@@ -282,7 +282,7 @@ fn job_preview(
     let full_name = name.clone();
     let remaining = running.then_some(job.print_remaining_time_s).flatten();
     let description = if !current {
-        job_description(state).to_owned()
+        job_description(state)
     } else if let Some(seconds) = remaining {
         short_duration(seconds)
     } else if running {

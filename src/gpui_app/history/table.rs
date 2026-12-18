@@ -87,7 +87,7 @@ pub(in crate::gpui_app) fn cell_text(record: &HistoryRecord, column: HistoryColu
             .print_name
             .clone()
             .unwrap_or_else(|| t!("history.missing_name").into_owned()),
-        HistoryColumn::State => print_status_label(record.job.print_state).to_string(),
+        HistoryColumn::State => print_status_label(record.job.print_state),
         HistoryColumn::Started => record.started_at.format("%Y-%m-%d %H:%M").to_string(),
         HistoryColumn::PrintTime => record
             .job

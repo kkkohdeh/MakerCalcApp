@@ -376,14 +376,12 @@ impl Plot for TemperatureChart {
             .and_then(|p| p.nozzle_target)
             .filter(|target| *target > 0.0)
         {
-            let x_scale_target = x_scale.clone();
-            let y_scale_target = y_scale.clone();
             Line::new()
                 .data(&self.data)
                 .x(move |d: &&TemperaturePoint| {
-                    x_scale_target.tick(&d.sampled_at.duration_since(origin).as_secs_f64())
+                    x_scale.tick(&d.sampled_at.duration_since(origin).as_secs_f64())
                 })
-                .y(move |_| y_scale_target.tick(&last_nozzle_target))
+                .y(move |_| y_scale.tick(&last_nozzle_target))
                 .stroke(blue.opacity(0.45))
                 .stroke_width(px(1.0))
                 .paint(&bounds, window);

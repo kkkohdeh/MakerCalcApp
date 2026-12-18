@@ -38,8 +38,8 @@ pub(super) fn light_binding_help(
             .min_w_0()
             .gap_2()
             .whitespace_normal()
-            .child(div().font_semibold().child(title.clone()))
-            .child(help.clone()),
+            .child(div().font_semibold().child(title))
+            .child(help),
     )
     .width(px(340.))
     .placement(Placement::Top, Align::End)
