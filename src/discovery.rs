@@ -402,11 +402,7 @@ impl DiscoveryHandle {
 }
 
 async fn stopped(receiver: &mut watch::Receiver<bool>) {
-    loop {
-        if *receiver.borrow() || receiver.changed().await.is_err() {
-            return;
-        }
-    }
+    let _ = receiver.wait_for(|cancelled| *cancelled).await;
 }
 
 async fn search_network(
