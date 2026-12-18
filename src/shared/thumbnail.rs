@@ -156,10 +156,7 @@ pub(crate) async fn run_thumbnail_actor<F, Fut>(
     let mut cached: Option<Arc<NormalizedThumbnail>> = None;
     let mut waiters: Vec<(ThumbnailResourceKey, WaiterSender)> = Vec::new();
     let mut active_fetch: Option<(ThumbnailResourceKey, tokio::task::AbortHandle)> = None;
-    let (fetch_tx, mut fetch_rx) = tokio::sync::mpsc::channel::<(
-        ThumbnailResourceKey,
-        Result<NormalizedThumbnail, ThumbnailError>,
-    )>(MAX_PENDING_THUMBNAIL_WAITERS.max(4));
+    let mut fetches = tokio::task::JoinSet::<Result<NormalizedThumbnail, ThumbnailError>>::new();
 
     loop {
         tokio::select! {
@@ -175,41 +172,32 @@ pub(crate) async fn run_thumbnail_actor<F, Fut>(
                 {
                     cached = None;
                 }
-                if let Some((active_key, abort_handle)) = &active_fetch
-                    && (active_key.connection_epoch != current.connection_epoch
-                        || active_key.job_generation != current.job_generation)
-                {
-                    abort_handle.abort();
-                    active_fetch = None;
-                }
-                let mut valid = Vec::new();
-                for (key, tx) in waiters {
-                    if key.connection_epoch != current.connection_epoch
+                if let Some((_, abort_handle)) = active_fetch.take_if(|(key, _)| {
+                    key.connection_epoch != current.connection_epoch
                         || key.job_generation != current.job_generation
-                    {
-                        let _ = tx.send(Err(ThumbnailError::JobChanged));
-                    } else if !tx.is_closed() {
-                        valid.push((key, tx));
-                    }
+                }) {
+                    abort_handle.abort();
                 }
-                waiters = valid;
+                for (_, tx) in waiters.extract_if(.., |(key, _)| {
+                    key.connection_epoch != current.connection_epoch
+                        || key.job_generation != current.job_generation
+                }) {
+                    let _ = tx.send(Err(ThumbnailError::JobChanged));
+                }
+                waiters.retain(|(_, tx)| !tx.is_closed());
             }
-            done = fetch_rx.recv() => {
-                let Some((key, result)) = done else {
-                    continue;
+            done = fetches.join_next_with_id(), if !fetches.is_empty() => {
+                let (id, result) = match done {
+                    Some(Ok(completed)) => completed,
+                    Some(Err(error)) => (error.id(), Err(ThumbnailError::Unavailable)),
+                    None => continue,
                 };
-                let is_active = if let Some((active_key, _)) = &active_fetch
-                    && *active_key == key
-                {
-                    active_fetch = None;
-                    true
-                } else {
-                    false
+                let Some((key, _)) = active_fetch.take_if(|(_, handle)| handle.id() == id) else {
+                    continue;
                 };
 
                 let current = state.borrow();
-                let is_stale = !is_active
-                    || key.connection_epoch != current.connection_epoch
+                let is_stale = key.connection_epoch != current.connection_epoch
                     || key.job_generation != current.job_generation;
                 let outcome = if is_stale {
                     Err(ThumbnailError::JobChanged)
@@ -221,15 +209,9 @@ pub(crate) async fn run_thumbnail_actor<F, Fut>(
                     })
                 };
 
-                let mut still_waiting = Vec::new();
-                for (k, tx) in waiters {
-                    if k == key {
-                        let _ = tx.send(outcome.clone());
-                    } else {
-                        still_waiting.push((k, tx));
-                    }
+                for (_, tx) in waiters.extract_if(.., |(waiting, _)| *waiting == key) {
+                    let _ = tx.send(outcome.clone());
                 }
-                waiters = still_waiting;
             }
             req = io.requests.recv() => {
                 let Some(req) = req else {
@@ -266,82 +248,42 @@ pub(crate) async fn run_thumbnail_actor<F, Fut>(
                     continue;
                 }
 
-                if let Some((active_key, abort_handle)) = active_fetch.take() {
-                    if active_key != req.key {
-                        abort_handle.abort();
-                    } else {
-                        active_fetch = Some((active_key, abort_handle));
-                    }
+                if let Some((_, abort_handle)) =
+                    active_fetch.take_if(|(key, _)| *key != req.key)
+                {
+                    abort_handle.abort();
                 }
 
-                let is_different_key = waiters.iter().any(|(k, _)| *k != req.key);
-                if is_different_key {
-                    let mut same = Vec::new();
-                    for (k, tx) in waiters {
-                        if k == req.key {
-                            same.push((k, tx));
-                        } else {
-                            let _ = tx.send(Err(ThumbnailError::JobChanged));
-                        }
-                    }
-                    waiters = same;
+                for (_, tx) in waiters.extract_if(.., |(key, _)| *key != req.key) {
+                    let _ = tx.send(Err(ThumbnailError::JobChanged));
                     cached = None;
                 }
 
-                let is_already_fetching =
-                    active_fetch.as_ref().is_some_and(|(k, _)| *k == req.key);
                 waiters.push((req.key.clone(), req.reply));
 
-                if !is_already_fetching {
-                    struct PanicNotify {
-                        key: Option<ThumbnailResourceKey>,
-                        tx: tokio::sync::mpsc::Sender<(
-                            ThumbnailResourceKey,
-                            Result<NormalizedThumbnail, ThumbnailError>,
-                        )>,
-                    }
-                    impl Drop for PanicNotify {
-                        fn drop(&mut self) {
-                            if std::thread::panicking()
-                                && let Some(key) = self.key.take()
-                            {
-                                let _ = self.tx.try_send((key, Err(ThumbnailError::Unavailable)));
-                            }
-                        }
-                    }
-
-                    let fetch_tx = fetch_tx.clone();
+                if active_fetch.is_none() {
                     let key = req.key;
                     let fetch_key = key.clone();
                     let fetch_impl = fetch_fn.clone();
-                    let handle = tokio::spawn(async move {
-                        let mut panic_guard = PanicNotify {
-                            key: Some(fetch_key.clone()),
-                            tx: fetch_tx.clone(),
-                        };
-                        let Ok(_permit) = GLOBAL_THUMBNAIL_SEMAPHORE.acquire().await else {
-                            panic_guard.key = None;
-                            let _ = fetch_tx.send((fetch_key, Err(ThumbnailError::Closed))).await;
-                            return;
-                        };
-                        let result = tokio::time::timeout(
+                    let handle = fetches.spawn(async move {
+                        let _permit = GLOBAL_THUMBNAIL_SEMAPHORE
+                            .acquire()
+                            .await
+                            .map_err(|_| ThumbnailError::Closed)?;
+                        tokio::time::timeout(
                             std::time::Duration::from_secs(4),
-                            fetch_impl(fetch_key.clone()),
+                            fetch_impl(fetch_key),
                         )
                         .await
-                        .unwrap_or(Err(ThumbnailError::Unavailable));
-                        panic_guard.key = None;
-                        let _ = fetch_tx.send((fetch_key, result)).await;
+                        .unwrap_or(Err(ThumbnailError::Unavailable))
                     });
-                    active_fetch = Some((key, handle.abort_handle()));
+                    active_fetch = Some((key, handle));
                 }
             }
         }
     }
 
-    if let Some((_, abort_handle)) = active_fetch {
-        abort_handle.abort();
-    }
+    drop(fetches);
     for (_, tx) in waiters {
         let _ = tx.send(Err(ThumbnailError::Closed));
     }
