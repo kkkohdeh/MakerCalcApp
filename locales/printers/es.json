@@ -119,6 +119,7 @@
       "connect_required": "Conecta la impresora para obtener una captura",
       "not_requested": "Aún no se solicitó una captura. Pulsa Actualizar.",
       "no_capture": "Sin captura disponible",
+      "wall_empty": "Ninguna impresora conectada ha informado una cámara.",
       "local": "Captura local",
       "age": "%{label} · hace %{seconds} s",
       "last_capture": "Última captura hace %{seconds} s"

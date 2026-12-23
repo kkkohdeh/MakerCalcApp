@@ -52,8 +52,12 @@ pub(super) async fn run(
                     io.state.send_replace(Arc::new(CameraState {status:ReadStatus::Unsupported,..CameraState::empty()}));
                     continue;
                 }
+                // A refresh keeps the last capture of the same camera on screen.
+                let previous = if identity == Some((id,epoch)) {
+                    CameraState {message:None,..(**io.state.borrow()).clone()}
+                } else {CameraState::empty()};
                 identity = Some((id,epoch));
-                io.state.send_replace(Arc::new(CameraState {status:ReadStatus::Loading,..CameraState::empty()}));
+                io.state.send_replace(Arc::new(CameraState {status:ReadStatus::Loading,..previous.clone()}));
                 let endpoint = format!("http://{host}:8080/?action=stream");
                 let frame = tokio::time::timeout(Duration::from_secs(4),fetch_frame(&client,&endpoint));
                 tokio::pin!(frame);
@@ -76,7 +80,7 @@ pub(super) async fn run(
                 };
                 let state = match result {
                     Some(Ok(frame)) => CameraState {status:ReadStatus::Ready,frame:Some(frame),received_at:Some(Instant::now()),message:None},
-                    Some(Err(status)) => CameraState {status,..CameraState::empty()},
+                    Some(Err(status)) => CameraState {status,..previous},
                     None => {identity=None;CameraState::empty()},
                 };
                 io.state.send_replace(Arc::new(state));

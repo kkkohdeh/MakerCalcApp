@@ -129,7 +129,11 @@ impl MakerCalcGpuiApp {
             width
         };
         let columns = bay_columns(bay_width).min(self.printers.len().max(1));
-        let bay = self.render_bay(columns, window, cx);
+        let bay = if self.cameras_open {
+            self.render_cameras(columns, cx)
+        } else {
+            self.render_bay(columns, window, cx)
+        };
         let body = div()
             .id("bay-history-layout")
             .test_support()

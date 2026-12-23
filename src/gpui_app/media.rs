@@ -75,6 +75,18 @@ pub(super) fn image_format(bytes: &[u8]) -> Option<ImageFormat> {
     }
 }
 
+/// A refresh in flight does not make the previous capture stale.
+fn capture_is_current(printer: &PrinterEntry) -> bool {
+    let camera = &printer.camera_state;
+    printer.state.connection == LanConnection::Connected
+        && printer.state.telemetry_ready
+        && camera.received_at.is_some_and(|received| {
+            camera.status == ReadStatus::Ready
+                || camera.status == ReadStatus::Loading
+                    && received.elapsed() < std::time::Duration::from_secs(15)
+        })
+}
+
 pub(super) fn camera_capture_label(printer: &PrinterEntry) -> String {
     let camera = &printer.camera_state;
     let connected = printer.state.connection == LanConnection::Connected;
@@ -83,11 +95,7 @@ pub(super) fn camera_capture_label(printer: &PrinterEntry) -> String {
         .as_ref()
         .is_some_and(|bytes| image_format(bytes).is_some())
     {
-        if connected
-            && printer.state.telemetry_ready
-            && camera.status == ReadStatus::Ready
-            && camera.received_at.is_some()
-        {
+        if capture_is_current(printer) {
             t!("printers.camera.current_badge").into_owned()
         } else {
             t!("printers.camera.retained_badge").into_owned()
@@ -110,11 +118,10 @@ pub(super) fn camera_capture_label(printer: &PrinterEntry) -> String {
 pub(super) fn camera_cell(
     printer: &PrinterEntry,
     camera: Option<ResourceId>,
+    title: Option<Button>,
     cx: &App,
 ) -> AnyElement {
-    let has_frame = printer
-        .camera_image
-        .get(printer.camera_state.frame.as_ref());
+    let has_frame = printer.camera_image.clone();
     let is_connected = printer.state.connection == LanConnection::Connected;
     let empty_message = if !is_connected {
         t!("printers.camera.connect_required").into_owned()
@@ -130,10 +137,7 @@ pub(super) fn camera_cell(
     let camera_sender = printer.camera.requests.clone();
 
     let capture_label = camera_capture_label(printer);
-    let is_current = is_connected
-        && printer.state.telemetry_ready
-        && printer.camera_state.status == ReadStatus::Ready
-        && printer.camera_state.received_at.is_some();
+    let is_current = capture_is_current(printer);
 
     let color = if has_frame.is_some() && is_current {
         cx.theme().primary
@@ -161,12 +165,14 @@ pub(super) fn camera_cell(
         .justify_between()
         .items_center()
         .gap_2()
-        .child(
-            div()
+        .child(match title {
+            Some(title) => title.into_any_element(),
+            None => div()
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
-                .child(t!("printers.camera.heading")),
-        )
+                .child(t!("printers.camera.heading"))
+                .into_any_element(),
+        })
         .child(status_badge);
 
     let viewport = div()

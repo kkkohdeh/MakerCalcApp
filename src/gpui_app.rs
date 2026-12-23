@@ -23,6 +23,7 @@ use crate::shared::workspace::{
 use crate::state::{LocalPrinterId, PrinterState};
 
 mod bay;
+mod cameras;
 mod charts;
 mod components;
 mod confirmations;
@@ -85,7 +86,8 @@ pub(super) struct PrinterEntry {
     pub(super) thumbnail: Option<bytes::Bytes>,
     pub(super) thumbnail_color: Option<u32>,
     thumbnail_image: media::ImageSlot,
-    camera_image: media::ImageSlot,
+    camera_image: Option<Arc<gpui_kit::RenderImage>>,
+    camera_requested_at: Option<std::time::Instant>,
     file_image: media::ImageSlot,
     pub(super) thumbnail_fetching: bool,
     pub(super) thumbnail_retry_at: Option<std::time::Instant>,
@@ -164,6 +166,7 @@ pub(crate) struct MakerCalcGpuiApp {
     pub(super) bay_dragging: Option<LocalPrinterId>,
     pub(super) bay_hovered: Option<LocalPrinterId>,
     pub(super) selected: Option<LocalPrinterId>,
+    cameras_open: bool,
     pub(super) selected_file: Option<ResourceId>,
     pub(super) detail_tab: DetailTab,
     pub(super) settings_open: bool,

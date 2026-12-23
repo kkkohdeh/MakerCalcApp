@@ -94,6 +94,10 @@ impl Render for BayDrag {
     }
 }
 
+pub(super) fn grid_width(columns: usize) -> f32 {
+    columns as f32 * (BAY_CARD_WIDTH + 16.) - 16.
+}
+
 pub(super) fn bay_columns(width: f32) -> usize {
     // Fixed-size cards, 16px gaps and 20px outer padding on each side.
     ((width - 2. * 20. + 16.) / (BAY_CARD_WIDTH + 16.))
@@ -654,16 +658,11 @@ impl MakerCalcGpuiApp {
         self.bay_hovered = None;
         self.files_list
             .update(cx, |table, _| table.delegate_mut().suspend_reads());
-        if let Some(previous) = self.selected
-            && let Some(printer) = self.printers.get(&previous)
-        {
-            let _ = printer.detail.active.send(false);
-        }
         self.selected = Some(id);
+        self.sync_detail_interest();
         self.selected_file = None;
         self.detail_tab = DetailTab::Overview;
         if let Some(printer) = self.printers.get(&id) {
-            let _ = printer.detail.active.send(true);
             let _ = printer
                 .detail
                 .requests
@@ -676,14 +675,8 @@ impl MakerCalcGpuiApp {
         cx.notify();
     }
 
-    pub(super) fn render_bay(
-        &self,
-        columns: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let mut cards = self
-            .bay_order
+    pub(super) fn ordered_printers(&self) -> impl Iterator<Item = (LocalPrinterId, &PrinterEntry)> {
+        self.bay_order
             .iter()
             .chain(
                 self.printers
@@ -691,6 +684,16 @@ impl MakerCalcGpuiApp {
                     .filter(|id| !self.bay_order.contains(id)),
             )
             .filter_map(|id| self.printers.get(id).map(|printer| (*id, printer)))
+    }
+
+    pub(super) fn render_bay(
+        &self,
+        columns: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut cards = self
+            .ordered_printers()
             .map(|(id, printer)| {
                 let hover = transition(
                     (
@@ -804,7 +807,7 @@ impl MakerCalcGpuiApp {
                     .id("printer-bay-grid")
                     .test_support()
                     .grid()
-                    .w(px(columns as f32 * (BAY_CARD_WIDTH + 16.) - 16.))
+                    .w(px(grid_width(columns)))
                     .flex_shrink_0()
                     .grid_cols(columns as u16)
                     .gap_4()

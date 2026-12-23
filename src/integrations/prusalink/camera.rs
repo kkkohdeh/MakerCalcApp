@@ -174,7 +174,13 @@ pub(super) async fn run(
                     continue;
                 };
                 if epoch.is_none() { continue; }
-                io.state.send_replace(Arc::new(CameraState { status: ReadStatus::Loading, ..CameraState::empty() }));
+                // A refresh keeps the last capture of the same camera on screen.
+                let previous = if last_frame == Some(id) {
+                    CameraState { message: None, ..(**io.state.borrow()).clone() }
+                } else {
+                    CameraState::empty()
+                };
+                io.state.send_replace(Arc::new(CameraState { status: ReadStatus::Loading, ..previous.clone() }));
                 let result = tokio::select! {
                     _ = shutdown.changed() => break,
                     result = frame(&session, uid) => result,
@@ -185,7 +191,7 @@ pub(super) async fn run(
                         last_frame = Some(id);
                         CameraState { status: ReadStatus::Ready, received_at: Some(Instant::now()), frame: Some(bytes), message: None }
                     }
-                    Err(status) => CameraState { status, ..CameraState::empty() },
+                    Err(status) => CameraState { status, ..previous },
                 };
                 io.state.send_replace(Arc::new(frame));
             }

@@ -121,6 +121,7 @@ impl MakerCalcGpuiApp {
                 let _ = weak.update(cx, |app, cx| {
                     let was_visible =
                         std::mem::replace(&mut app.visual_active, visibility.is_visible());
+                    app.sync_detail_interest();
                     if app.visual_active && !was_visible {
                         app.resume_visuals(cx);
                     } else if !app.visual_active && was_visible {

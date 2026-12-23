@@ -227,6 +227,8 @@ impl MakerCalcGpuiApp {
                                     .gap_2()
                                     .child(self.render_history_toggle(cx))
                                     .child(divider())
+                                    .child(self.render_cameras_toggle(cx))
+                                    .child(divider())
                                     .child(Self::render_settings_button("settings", cx))
                                     .child(divider())
                                     .child(

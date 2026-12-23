@@ -523,7 +523,7 @@ pub(super) fn content(
         // The job card is rendered by the app, which owns its actions.
         Content::Job => (None, div().into_any_element()),
         Content::Heater(facts) => (None, heater(kind, facts, printer, layout, muted, cx)),
-        Content::Camera(camera) => (None, camera_cell(printer, *camera, cx)),
+        Content::Camera(camera) => (None, camera_cell(printer, *camera, None, cx)),
         Content::Materials(supplies) => (
             None,
             materials(supplies, composition.spool_columns, printer, cx),

@@ -76,11 +76,8 @@ impl MakerCalcGpuiApp {
     pub(super) fn close_detail(&mut self, cx: &mut Context<Self>) {
         self.files_list
             .update(cx, |table, _| table.delegate_mut().suspend_reads());
-        if let Some(id) = self.selected.take()
-            && let Some(printer) = self.printers.get(&id)
-        {
-            let _ = printer.detail.active.send(false);
-        }
+        self.selected = None;
+        self.sync_detail_interest();
         self.selected_file = None;
         cx.notify();
     }

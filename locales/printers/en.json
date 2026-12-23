@@ -119,6 +119,7 @@
       "connect_required": "Connect the printer to get a capture",
       "not_requested": "No capture requested yet. Select Refresh.",
       "no_capture": "No capture available",
+      "wall_empty": "No connected printer has reported a camera.",
       "local": "Local snapshot",
       "age": "%{label} · %{seconds} s ago",
       "last_capture": "Last snapshot %{seconds} s ago"

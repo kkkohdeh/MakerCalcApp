@@ -40,6 +40,7 @@ impl MakerCalcGpuiApp {
             bay_dragging: None,
             bay_hovered: None,
             selected: None,
+            cameras_open: false,
             selected_file: None,
             detail_tab: DetailTab::Overview,
             settings_open: false,
@@ -163,6 +164,8 @@ impl MakerCalcGpuiApp {
                     }
                     app.refresh_global_history(cx);
                     app.sync_printer_alerts(cx);
+                    app.sync_detail_interest();
+                    app.refresh_cameras();
                     if updated {
                         app.notify_if_visible(cx);
                     }
@@ -247,6 +250,11 @@ impl MakerCalcGpuiApp {
         self.detail_tasks.clear();
         self.operation_tasks.clear();
         self.camera_tasks.clear();
+        for printer in self.printers.values_mut() {
+            if let Some(image) = printer.camera_image.take() {
+                cx.drop_image(image, None);
+            }
+        }
         self.printers = printers
             .iter()
             .map(|printer| {
@@ -293,7 +301,8 @@ impl MakerCalcGpuiApp {
                         thumbnail: old_thumb,
                         thumbnail_color: old_thumb_color,
                         thumbnail_image: Default::default(),
-                        camera_image: Default::default(),
+                        camera_image: None,
+                        camera_requested_at: None,
                         file_image: Default::default(),
                         thumbnail_fetching: false,
                         thumbnail_retry_at: None,
@@ -366,6 +375,7 @@ impl MakerCalcGpuiApp {
                     let detail = detail_receiver.borrow_and_update().clone();
                     if app
                         .update(cx, |app, cx| {
+                            let on_screen = app.detail_on_screen(id);
                             if let Some(printer) = app.printers.get_mut(&id) {
                                 let should_fetch_history = app.visual_active
                                     && detail.live
@@ -374,7 +384,7 @@ impl MakerCalcGpuiApp {
                                     && detail.history_totals.status == ReadStatus::NotLoaded
                                     && (!printer.detail_state.live
                                         || printer.detail_state.generation != detail.generation);
-                                let next_read = (app.selected == Some(id))
+                                let next_read = on_screen
                                     .then(|| {
                                         super::overview::readings::next_read(
                                             &printer.detail_state,
@@ -477,16 +487,34 @@ impl MakerCalcGpuiApp {
             }));
 
             let mut camera_receiver = printer.camera.state;
+            camera_receiver.mark_changed();
             self.camera_tasks.push(cx.spawn(async move |app, cx| {
+                let mut decoded: Option<bytes::Bytes> = None;
                 loop {
                     if camera_receiver.changed().await.is_err() {
                         break;
                     }
                     let state = camera_receiver.borrow_and_update().clone();
+                    let pointer =
+                        |frame: &Option<bytes::Bytes>| frame.as_ref().map(|bytes| bytes.as_ptr());
+                    let mut replacement = None;
+                    if pointer(&state.frame) != pointer(&decoded) {
+                        decoded.clone_from(&state.frame);
+                        replacement = Some(match state.frame.clone() {
+                            Some(frame) => super::cameras::decode(frame, cx).await,
+                            None => None,
+                        });
+                    }
                     if app
                         .update(cx, |app, cx| {
                             if let Some(printer) = app.printers.get_mut(&id) {
                                 printer.camera_state = state;
+                                if let Some(image) = replacement
+                                    && let Some(old) =
+                                        std::mem::replace(&mut printer.camera_image, image)
+                                {
+                                    cx.drop_image(old, None);
+                                }
                                 app.notify_if_visible(cx);
                             }
                         })
@@ -502,17 +530,16 @@ impl MakerCalcGpuiApp {
             self.request_thumbnail(id, cx);
         }
         self.selected = self.selected.filter(|id| self.printers.contains_key(id));
+        self.sync_detail_interest();
         if let Some(id) = self.selected
             && let Some(printer) = self.printers.get(&id)
+            && printer.state.connection == LanConnection::Connected
+            && printer.state.telemetry_ready
         {
-            let _ = printer.detail.active.send(true);
-            if printer.state.connection == LanConnection::Connected && printer.state.telemetry_ready
-            {
-                let _ = printer
-                    .detail
-                    .requests
-                    .try_send(DetailRequest::RefreshMachine);
-            }
+            let _ = printer
+                .detail
+                .requests
+                .try_send(DetailRequest::RefreshMachine);
         }
         self.notify_if_visible(cx);
     }

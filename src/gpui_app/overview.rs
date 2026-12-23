@@ -23,7 +23,7 @@ mod model;
 pub(super) mod readings;
 
 use model::{CardKind, Content};
-pub(super) use model::{DeviceFacts, FanFact};
+pub(super) use model::{DeviceFacts, FanFact, reported_camera, shows_camera};
 
 /// Minutes without seconds, so a running time does not change width every second.
 fn format_elapsed(seconds: f64) -> String {
