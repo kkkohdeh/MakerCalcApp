@@ -128,6 +128,7 @@ impl MakerCalcGpuiApp {
                         app.diagnostics.push_back(line);
                         updated = true;
                     }
+                    app.sync_keep_awake(cx);
                     if !app.visual_active {
                         return;
                     }

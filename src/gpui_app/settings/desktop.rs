@@ -16,6 +16,7 @@ use super::super::detail::DetailTab;
 use super::super::feedback::ToastKind;
 use crate::desktop::{DesktopEvent, DesktopWindow, StartupView};
 use crate::edge::{EdgeAction, EdgeCommand};
+use crate::shared::printer::PrintStatus;
 use crate::shared::workspace::DesktopPreferences;
 
 pub(crate) struct DesktopSettings {
@@ -225,6 +226,27 @@ impl MakerCalcGpuiApp {
         .detach();
     }
 
+    /// A short LAN drop during a print must not let the PC sleep before it reconnects.
+    pub(in crate::gpui_app) fn sync_keep_awake(&mut self, cx: &mut Context<Self>) {
+        const LAST_SEEN: std::time::Duration = std::time::Duration::from_secs(600);
+        let printing = self.printers.values().any(|printer| {
+            matches!(
+                printer.state.telemetry.print_state,
+                PrintStatus::Printing | PrintStatus::Paused
+            ) && printer
+                .state
+                .last_valid_at
+                .is_some_and(|at| at.elapsed() < LAST_SEEN)
+        });
+        let error = self
+            .desktop_window
+            .as_ref()
+            .and_then(|window| window.sync_keep_awake(printing).err());
+        if let Some(error) = error {
+            self.desktop_error(error, cx);
+        }
+    }
+
     pub(super) fn save_desktop_preferences(
         &mut self,
         preferences: DesktopPreferences,
@@ -367,6 +389,26 @@ impl MakerCalcGpuiApp {
             )
             .child(
                 Label::new(t!("settings.desktop.close_help").into_owned())
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(
+                Switch::new("desktop-keep-awake")
+                    .label(t!("settings.desktop.keep_awake").into_owned())
+                    .checked(preferences.keep_awake)
+                    .disabled(self.mutation_pending)
+                    .on_change(cx.listener(move |app, enabled, _, cx| {
+                        app.save_desktop_preferences(
+                            DesktopPreferences {
+                                keep_awake: *enabled,
+                                ..preferences
+                            },
+                            cx,
+                        )
+                    })),
+            )
+            .child(
+                Label::new(t!("settings.desktop.keep_awake_help").into_owned())
                     .text_xs()
                     .text_color(cx.theme().muted_foreground),
             )

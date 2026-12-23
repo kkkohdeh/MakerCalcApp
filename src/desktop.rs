@@ -1,5 +1,5 @@
 //! Windows desktop lifecycle only. No credentials, printer actions or network traffic.
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
@@ -11,12 +11,19 @@ use crate::i18n::t;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use sha2::{Digest as _, Sha256};
 use windows_sys::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, WPARAM,
+    CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM,
+    LRESULT, POINT, WPARAM,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Power::{
+    PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest,
+};
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegGetValueW, RegSetValueExW,
+};
+use windows_sys::Win32::System::Threading::{
+    POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0,
 };
 use windows_sys::Win32::UI::Controls::LoadIconWithScaleDown;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
@@ -208,12 +215,48 @@ struct NativeWindow {
     icon: Cell<HICON>,
     tray: Cell<bool>,
     prefs: Cell<DesktopPreferences>,
+    awake_wanted: Cell<bool>,
+    awake: RefCell<Option<KeepAwake>>,
     taskbar_created: u32,
     restore: u32,
     notification: u32,
     quit: u32,
     marker: Vec<u16>,
     on_event: Box<dyn Fn(DesktopEvent)>,
+}
+
+/// Blocks idle sleep while alive; closing the handle clears the request.
+struct KeepAwake(HANDLE);
+
+impl KeepAwake {
+    fn new() -> Result<Self, String> {
+        let mut reason = wide(&t!("settings.desktop.keep_awake_reason"));
+        let context = REASON_CONTEXT {
+            Version: 0,
+            Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+            Reason: REASON_CONTEXT_0 {
+                SimpleReasonString: reason.as_mut_ptr(),
+            },
+        };
+        // SAFETY: Windows copies the reason during the call; the handle is owned by this value.
+        let handle = unsafe { PowerCreateRequest(&context) };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return Err(win_error(t!("settings.desktop.errors.keep_awake")));
+        }
+        let request = Self(handle);
+        // SAFETY: `request` keeps the handle open for the whole call.
+        if unsafe { PowerSetRequest(handle, PowerRequestSystemRequired) } == 0 {
+            return Err(win_error(t!("settings.desktop.errors.keep_awake")));
+        }
+        Ok(request)
+    }
+}
+
+impl Drop for KeepAwake {
+    fn drop(&mut self) {
+        // SAFETY: this value owns the handle.
+        unsafe { CloseHandle(self.0) };
+    }
 }
 
 impl DesktopWindow {
@@ -242,6 +285,8 @@ impl DesktopWindow {
             icon: Cell::new(null_mut()),
             tray: Cell::new(false),
             prefs: Cell::new(Default::default()),
+            awake_wanted: Cell::new(false),
+            awake: Default::default(),
             taskbar_created: unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) },
             restore: unsafe { RegisterWindowMessageW(wide(RESTORE_MESSAGE).as_ptr()) },
             notification: unsafe { RegisterWindowMessageW(wide(NOTIFICATION_MESSAGE).as_ptr()) },
@@ -288,6 +333,19 @@ impl DesktopWindow {
             self.0.remove_tray();
             Ok(())
         }
+    }
+
+    /// Holds or releases the idle-sleep block to match what the printers need right now.
+    pub(crate) fn sync_keep_awake(&self, printing: bool) -> Result<(), String> {
+        let wanted = printing && self.0.prefs.get().keep_awake;
+        // Acting on changes only also reports a Windows failure once instead of every second.
+        if self.0.awake_wanted.replace(wanted) != wanted {
+            self.0.awake.replace(None);
+            if wanted {
+                self.0.awake.replace(Some(KeepAwake::new()?));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn tray_ready(&self) -> bool {

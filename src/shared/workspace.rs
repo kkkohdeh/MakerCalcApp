@@ -32,6 +32,7 @@ pub(crate) struct DesktopPreferences {
     pub(crate) windows_notifications: bool,
     pub(crate) minimize_on_close: bool,
     pub(crate) start_in_background: bool,
+    pub(crate) keep_awake: bool,
     pub(crate) language: UiLanguage,
     pub(crate) light_theme: bool,
 }
