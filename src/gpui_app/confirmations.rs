@@ -6,7 +6,7 @@ use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, KeyDownEvent,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, relative,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 
 use crate::config::Protocol;
@@ -24,6 +24,8 @@ use super::components::alert_dialog::{
 };
 use super::feedback::{ToastKind, log_config_operation};
 use super::format::format_bytes;
+
+mod print_file;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PrintControl {
@@ -628,13 +630,6 @@ impl MakerCalcGpuiApp {
             || t!("printers.confirmations.this_printer").into_owned(),
             |p| p.name.clone(),
         );
-        let printer_label =
-            t!("printers.confirmations.start.printer", name = printer_name).into_owned();
-        let file_label = t!(
-            "printers.confirmations.start.file",
-            name = pending.file_name
-        )
-        .into_owned();
         let countdown = self.print_countdown.unwrap_or(0);
         let is_counting = self.print_safety_confirmed && countdown > 0;
         let is_ready = self.print_safety_confirmed && countdown == 0;
@@ -652,44 +647,16 @@ impl MakerCalcGpuiApp {
             }))
             .child(
                 AlertDialog::new("start-print-dialog", presence.alpha)
-                    .max_h(relative(0.8))
+                    .max_h(relative(0.9))
+                    .p(px(20.))
+                    .gap(px(20.))
                     .title(t!("printers.confirmations.start.title"))
                     .child(
                         v_flex()
                             .w_full()
                             .min_w_0()
-                            .gap_3()
-                            .py_2()
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .min_w_0()
-                                    .gap_1()
-                                    .p_3()
-                                    .rounded(cx.theme().radius)
-                                    .bg(cx.theme().group_box)
-                                    .child(
-                                        div()
-                                            .id("start-print-printer")
-                                            .test_support()
-                                            .w_full()
-                                            .text_sm()
-                                            .font_semibold()
-                                            .whitespace_normal()
-                                            .aria_label(printer_label.clone())
-                                            .child(printer_label),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("start-print-file")
-                                            .test_support()
-                                            .w_full()
-                                            .text_sm()
-                                            .whitespace_normal()
-                                            .aria_label(file_label.clone())
-                                            .child(file_label),
-                                    ),
-                            )
+                            .gap_5()
+                            .child(print_file::render(printer, &pending, &printer_name, cx))
                             .when(supports_options || supports_material_option, |col| {
                                 col.child(
                                     v_flex()
@@ -776,9 +743,6 @@ impl MakerCalcGpuiApp {
                             .child(
                                 v_flex()
                                     .gap_2()
-                                    .pt_3()
-                                    .border_t_1()
-                                    .border_color(cx.theme().border)
                                     .child(
                                         div()
                                             .text_xs()
@@ -800,14 +764,7 @@ impl MakerCalcGpuiApp {
                                             div()
                                                 .id("start-print-safety-status")
                                                 .test_support()
-                                                .px_3()
-                                                .py_2()
-                                                .rounded(cx.theme().radius)
-                                                .bg(cx.theme().group_box)
-                                                .border_1()
-                                                .border_color(if is_counting { cx.theme().yellow } else { cx.theme().green })
                                                 .text_xs()
-                                                .font_medium()
                                                 .whitespace_normal()
                                                 .text_color(if is_counting { cx.theme().yellow } else { cx.theme().green })
                                                 .aria_label(status_label.clone())
@@ -818,9 +775,13 @@ impl MakerCalcGpuiApp {
                     )
                     .footer(
                         DialogFooter::new()
+                            .plain()
                             .child(
-                                cancel_button("cancel-start-print", &cancel_focus, presence.closing,
-                                    t!("common.actions.cancel").into_owned(), cx)
+                                Button::new("cancel-start-print")
+                                    .track_focus(&cancel_focus)
+                                    .secondary()
+                                    .disabled(presence.closing)
+                                    .label(t!("common.actions.cancel"))
                                     .on_click(
                                         cx.listener(|app, _, _, cx| app.cancel_start_print(cx)),
                                     ),

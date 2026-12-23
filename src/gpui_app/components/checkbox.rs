@@ -164,8 +164,16 @@ impl RenderOnce for Checkbox {
                     .test_support()
                     .flex_1()
                     .min_w_0()
-                    .mt(px(1.))
-                    .child(self.label),
+                    .mt(px(-1.))
+                    .line_height(px(18.))
+                    // A flex text child keeps its single-line width; this box lets it wrap.
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .whitespace_normal()
+                            .child(self.label),
+                    ),
             )
             .when_some(self.change, |checkbox, change| {
                 checkbox.on_change(move |state, _, window, cx| {

@@ -311,6 +311,8 @@ impl RenderOnce for AlertDialog {
                         .id((self.id, 1usize))
                         .min_w_0()
                         .min_h_0()
+                        // Cancels the scroll area's own inset, so the body starts under the title.
+                        .ml(px(-4.))
                         .gap(px(16.))
                         .overflow_y_scroll()
                         .track_scroll(&scroll)
@@ -327,10 +329,16 @@ impl RenderOnce for AlertDialog {
 #[derive(IntoElement, Default)]
 pub(in crate::gpui_app) struct DialogFooter {
     children: Vec<AnyElement>,
+    plain: bool,
 }
 impl DialogFooter {
     pub(in crate::gpui_app) fn new() -> Self {
         Self::default()
+    }
+    /// Leaves the actions on the dialog's own surface.
+    pub(in crate::gpui_app) fn plain(mut self) -> Self {
+        self.plain = true;
+        self
     }
 }
 impl ParentElement for DialogFooter {
@@ -346,13 +354,16 @@ impl RenderOnce for DialogFooter {
             .flex()
             .flex_shrink_0()
             .gap(px(8.))
-            .p(px(16.))
-            .mx(px(-16.))
-            .mb(px(-16.))
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .rounded_b(px(14.))
-            .bg(cx.theme().muted.opacity(0.5))
+            .when(!self.plain, |footer| {
+                footer
+                    .p(px(16.))
+                    .mx(px(-16.))
+                    .mb(px(-16.))
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .rounded_b(px(14.))
+                    .bg(cx.theme().muted.opacity(0.5))
+            })
             .when(window.viewport_size().width < px(640.), |footer| {
                 footer.flex_col_reverse()
             })

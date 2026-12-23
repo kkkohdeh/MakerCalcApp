@@ -390,7 +390,8 @@
         "sent": "Solicitud de impresión enviada",
         "error": "No se pudo iniciar la impresión",
         "title": "Iniciar impresión",
-        "printer": "Impresora: %{name}",
+        "printer": "En %{name}",
+        "modified": "Modificado %{date}",
         "options": "Opciones de impresión",
         "gcode_options": "La nivelación de cama y los materiales siguen el G-code de este archivo y la configuración de la impresora.",
         "safety_title": "Antes de iniciar",
@@ -399,7 +400,6 @@
         "material_help": "MakerCalc no puede asignar materiales IFS. Desde aquí no se pueden iniciar archivos que requieran asignaciones de material.",
         "safety": "Revisé que la impresora esté lista, la cama esté libre y nada obstruya sus movimientos",
         "ready": "Espera de seguridad completada. Puedes enviar la solicitud de impresión.",
-        "file": "Archivo: %{name}",
         "wait": "Podrás iniciar en %{seconds} s. La impresión solo comienza cuando confirmas.",
         "countdown": "Espera %{seconds} s"
       },

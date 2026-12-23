@@ -390,7 +390,8 @@
         "sent": "Print request sent",
         "error": "Could not start the print",
         "title": "Start print",
-        "printer": "Printer: %{name}",
+        "printer": "On %{name}",
+        "modified": "Modified %{date}",
         "options": "Print options",
         "gcode_options": "Bed leveling and material setup follow this file’s G-code and the printer configuration.",
         "safety_title": "Before starting",
@@ -399,7 +400,6 @@
         "material_help": "MakerCalc cannot assign IFS materials. Files requiring material assignments cannot be started here.",
         "safety": "I checked that the printer is ready, the bed is clear and nothing obstructs its movements",
         "ready": "Safety wait complete. You can send the print request.",
-        "file": "File: %{name}",
         "wait": "Start will be available in %{seconds} s. Printing starts only after you confirm.",
         "countdown": "Wait %{seconds} s"
       },
