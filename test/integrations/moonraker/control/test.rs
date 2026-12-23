@@ -78,3 +78,15 @@ fn an_entry_that_left_the_queue_is_not_removed_again() {
         Err(E::StaleResource)
     );
 }
+
+#[test]
+fn the_installed_nozzle_comes_from_the_printer_configuration() {
+    assert_eq!(nozzle_diameter_mm(&queue_with("A"), "extruder"), None);
+    for (configured, expected) in [(0.4, Some(0.4)), (40.0, None)] {
+        let source = source_with(
+            CONFIGURATION,
+            json!({"status":{"configfile":{"settings":{"extruder":{"nozzle_diameter":configured}}}}}),
+        );
+        assert_eq!(nozzle_diameter_mm(&source, "extruder"), expected);
+    }
+}

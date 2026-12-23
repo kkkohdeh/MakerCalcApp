@@ -1,4 +1,4 @@
-//! Routes a file's materials to station slots.
+//! Routes a file's materials to station slots and compares its plan with the printer's readings.
 use std::collections::BTreeMap;
 
 use gpui_kit::component::menu::PopupMenuItem;
@@ -23,6 +23,11 @@ fn family(material: &str) -> String {
         .take_while(char::is_ascii_alphabetic)
         .collect::<String>()
         .to_ascii_uppercase()
+}
+
+fn differs(file: &str, printer: &str) -> bool {
+    let (file, printer) = (family(file), family(printer));
+    !file.is_empty() && !printer.is_empty() && file != printer
 }
 
 /// Suggests only unambiguous slots: same material and color, or the single slot of that material.
@@ -51,6 +56,76 @@ fn suggest(channels: &[GcodeMaterialChannel], slots: &[&FilamentSupplyTelemetry]
             Some((channel.id, slot.id))
         })
         .collect()
+}
+
+/// Advisory only: the printer's own readings may be incomplete, so nothing here blocks a print.
+fn mismatches(
+    facts: &GcodeFacts,
+    nozzles_mm: &[f64],
+    station: Option<(&Assignments, &[&FilamentSupplyTelemetry])>,
+    loaded: Option<&str>,
+) -> Vec<String> {
+    let mut found = Vec::new();
+    if let Some(planned) = facts.print.nozzle_diameter_mm
+        && let Some(&installed) = nozzles_mm.first()
+        && nozzles_mm.iter().all(|mm| (mm - planned).abs() > 0.01)
+    {
+        found.push(
+            t!(
+                "printers.confirmations.start.check_nozzle",
+                file = planned,
+                printer = installed
+            )
+            .into_owned(),
+        );
+    }
+    if let Some((assignments, slots)) = station {
+        for channel in &facts.material_channels {
+            let slot = assignments
+                .get(&channel.id)
+                .and_then(|id| slots.iter().find(|slot| slot.id == *id));
+            if let Some(slot) = slot
+                && let (Some(file), Some(printer)) = (&channel.material, &slot.material)
+                && differs(file, printer)
+            {
+                found.push(
+                    t!(
+                        "printers.confirmations.start.check_slot",
+                        channel = u64::from(channel.id) + 1,
+                        file = file,
+                        number = slot.id.0,
+                        printer = printer
+                    )
+                    .into_owned(),
+                );
+            }
+        }
+    } else if let Some(printer) = loaded {
+        let planned: Vec<&str> = if facts.material_channels.is_empty() {
+            facts.filament.material.iter().map(String::as_str).collect()
+        } else {
+            facts
+                .material_channels
+                .iter()
+                .filter_map(|channel| channel.material.as_deref())
+                .collect()
+        };
+        // Slicers join several filaments with `;`; only a single material has one answer.
+        if let [file] = planned[..]
+            && !file.contains(';')
+            && differs(file, printer)
+        {
+            found.push(
+                t!(
+                    "printers.confirmations.start.check_material",
+                    file = file,
+                    printer = printer
+                )
+                .into_owned(),
+            );
+        }
+    }
+    found
 }
 
 fn slots(printer: &PrinterEntry) -> Vec<&FilamentSupplyTelemetry> {
@@ -94,6 +169,35 @@ fn complete(
             })
         })
         .collect()
+}
+
+pub(super) fn warnings(
+    printer: &PrinterEntry,
+    file: ResourceId,
+    station: Option<&Assignments>,
+) -> Vec<String> {
+    let Some(facts) = facts(printer, file) else {
+        return Vec::new();
+    };
+    let nozzles: Vec<f64> = printer
+        .detail_state
+        .devices
+        .iter()
+        .filter_map(|device| device.nozzle_diameter_mm)
+        .collect();
+    let slots = slots(printer);
+    let supplies = &printer.detail_state.machine.supplies;
+    let loaded = supplies
+        .iter()
+        .find(|supply| supply.reading.is_active == Some(true))
+        .or_else(|| supplies.first().filter(|_| supplies.len() == 1))
+        .and_then(|supply| supply.reading.material.as_deref());
+    mismatches(
+        facts,
+        &nozzles,
+        station.map(|assignments| (assignments, slots.as_slice())),
+        loaded,
+    )
 }
 
 impl MakerCalcGpuiApp {

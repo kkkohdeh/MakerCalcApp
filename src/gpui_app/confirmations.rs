@@ -638,6 +638,14 @@ impl MakerCalcGpuiApp {
         let is_ready = self.print_safety_confirmed
             && countdown == 0
             && self.start_print_assignments().is_some();
+        let warnings = printer
+            .map(|printer| {
+                let station = self
+                    .prints_from_station(printer)
+                    .then_some(&self.print_material_assignments);
+                materials::warnings(printer, pending.file_id, station)
+            })
+            .unwrap_or_default();
         let status_label = if is_counting {
             t!("printers.confirmations.start.wait", seconds = countdown).into_owned()
         } else {
@@ -730,6 +738,13 @@ impl MakerCalcGpuiApp {
                                                 )
                                         }),
                                 )
+                            })
+                            .when(!warnings.is_empty(), |col| {
+                                col.child(print_file::notice(
+                                    "start-print-mismatch",
+                                    warnings.join("\n"),
+                                    cx,
+                                ))
                             })
                             .when(printer.is_some_and(|p| p.protocol == Protocol::Moonraker), |col| {
                                 col.child(

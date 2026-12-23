@@ -150,6 +150,7 @@ impl Projection {
                 // Automatic heater/controller fans remain read-only.
                 // Enabling PWM is not an independent on/off switch.
                 if device.kind == model::DeviceKind::Nozzle {
+                    device.nozzle_diameter_mm = control::nozzle_diameter_mm(source, name);
                     if extrude
                         && device
                             .readings

@@ -175,6 +175,11 @@ fn extrusion_settings<'a>(source: &'a raw::DetailState, name: &str) -> Option<&'
         .get(name)
 }
 
+pub(super) fn nozzle_diameter_mm(source: &raw::DetailState, name: &str) -> Option<f64> {
+    positive(extrusion_settings(source, name)?, "nozzle_diameter")
+        .filter(|mm| (0.1..=2.0).contains(mm))
+}
+
 pub(super) fn extrusion_speed_range(source: &raw::DetailState, name: &str) -> Option<[f64; 2]> {
     let settings = extrusion_settings(source, name)?;
     let maximum = match settings.get("max_extrude_only_velocity") {

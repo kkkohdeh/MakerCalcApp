@@ -180,3 +180,24 @@ pub(super) fn render(
         )
         .into_any_element()
 }
+
+/// A warning inside a dialog that is already a surface of its own.
+pub(super) fn notice(id: &'static str, message: String, cx: &App) -> AnyElement {
+    h_flex()
+        .id(id)
+        .test_support()
+        .w_full()
+        .min_w_0()
+        .items_start()
+        .gap_2()
+        .text_sm()
+        .text_color(cx.theme().warning)
+        .child(
+            div()
+                .flex_none()
+                .pt_0p5()
+                .child(Icon::new(IconName::TriangleAlert).small()),
+        )
+        .child(div().flex_1().min_w_0().whitespace_normal().child(message))
+        .into_any_element()
+}
