@@ -304,6 +304,7 @@ pub(super) fn submit_label(editor: &Editor) -> String {
             t!("printers.controls.fan_apply").into_owned()
         }
         Control::Name => t!("printers.controls.name_apply").into_owned(),
+        Control::Peripheral(peripheral) => super::peripherals::submit_label(peripheral),
         _ => t!("printers.controls.send").into_owned(),
     }
 }

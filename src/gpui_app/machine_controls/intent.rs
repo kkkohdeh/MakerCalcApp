@@ -137,6 +137,7 @@ pub(super) fn action(
             name: value.trim().into(),
         },
         Control::Acknowledge(alert_id) => MachineAction::AcknowledgePrinterAlert { alert_id },
+        Control::Peripheral(peripheral) => super::peripherals::action(printer, peripheral, value)?,
     };
     action.validate()?;
     Ok(action)

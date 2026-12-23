@@ -65,7 +65,7 @@ pub(crate) enum MachineActionKind {
     not(test),
     expect(
         dead_code,
-        reason = "Local control API intentionally has no UI or remote caller yet"
+        reason = "Some actions intentionally have no UI or remote caller yet"
     )
 )]
 pub(crate) enum MachineAction {

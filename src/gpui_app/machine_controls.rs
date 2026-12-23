@@ -10,7 +10,7 @@ use crate::shared::control::{
     MachineAction, MachineActionKind as K,
 };
 use crate::shared::machine::MachineInfo;
-use crate::shared::workspace::ResourceId;
+use crate::shared::workspace::{DetailRequest, ResourceId};
 use crate::state::{LanConnection, LocalPrinterId, MachineJobTarget};
 use gpui_kit::base::{FocusTrapElement as _, TestSupportExt as _};
 use gpui_kit::component::input::InputState;
@@ -27,6 +27,7 @@ mod editor_fields;
 mod extrusion;
 mod intent;
 mod motion;
+mod peripherals;
 mod toolbar;
 
 use editor_fields::{fan_hint, fan_reading, speed_field, z_offset_field};
@@ -49,6 +50,7 @@ enum Control {
     AutoShutdown(bool),
     Name,
     Acknowledge(ResourceId),
+    Peripheral(peripherals::Peripheral),
 }
 
 impl Control {
@@ -203,6 +205,7 @@ fn choices(printer: &PrinterEntry) -> Vec<Choice> {
             });
         }
     }
+    choices.extend(peripherals::choices(printer));
     choices
 }
 
@@ -321,6 +324,9 @@ fn availability(
     }
     if control.requires_idle() {
         motion::availability(printer, false).map_err(|_| ControlError::InvalidState)?;
+    }
+    if let Control::Peripheral(peripheral) = control {
+        peripherals::available(printer, peripheral)?;
     }
     if let Control::Extrude(id) = control {
         let device = control_device(printer, id).ok_or(ControlError::StaleResource)?;
@@ -442,7 +448,7 @@ impl MakerCalcGpuiApp {
         pending: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let choices = choices(printer)
+        let (grouped, single): (Vec<_>, Vec<_>) = choices(printer)
             .into_iter()
             .filter(|choice| {
                 choice.control.header_id().is_none()
@@ -451,8 +457,8 @@ impl MakerCalcGpuiApp {
                         Control::Home | Control::Move(_) | Control::Fan(_)
                     )
             })
-            .collect::<Vec<_>>();
-        if choices.is_empty() {
+            .partition(|choice| choice.control.is_grouped());
+        if grouped.is_empty() && single.is_empty() {
             return None;
         }
         Some(
@@ -462,7 +468,7 @@ impl MakerCalcGpuiApp {
                 .flex_wrap()
                 .items_start()
                 .gap_2()
-                .children(choices.into_iter().enumerate().map(|(index, choice)| {
+                .children(single.into_iter().enumerate().map(|(index, choice)| {
                     Button::new(("machine-control", index))
                         .outline()
                         .small()
@@ -472,6 +478,7 @@ impl MakerCalcGpuiApp {
                             app.open_machine_editor(id, choice.clone(), window, cx);
                         }))
                 }))
+                .children(peripherals::menus(id, printer, &grouped, pending, cx))
                 .into_any_element(),
         )
     }
@@ -494,6 +501,7 @@ impl MakerCalcGpuiApp {
                 | Control::Calibration(_)
                 | Control::Extrude(_)
                 | Control::Fan(_)
+                | Control::Peripheral(_)
         ) && !choices(printer)
             .iter()
             .any(|current| current.control == choice.control)
@@ -510,6 +518,13 @@ impl MakerCalcGpuiApp {
             .is_err()
         {
             return;
+        }
+        if matches!(
+            choice.control,
+            Control::Peripheral(peripherals::Peripheral::QueuePaused(false))
+        ) {
+            // Confirm against the real next file: other clients also edit the queue.
+            let _ = printer.detail.requests.try_send(DetailRequest::Queue);
         }
         if choice.control == Control::Name {
             choice.value = Some(
@@ -562,7 +577,8 @@ impl MakerCalcGpuiApp {
             | Control::Name
             | Control::Calibration(_)
             | Control::Extrude(_)
-            | Control::Fan(_) => Some(printer.state.machine_job_target()),
+            | Control::Fan(_)
+            | Control::Peripheral(_) => Some(printer.state.machine_job_target()),
             Control::ClearPlate => Some(printer.state.plate_job_target()),
             _ => None,
         };
@@ -814,7 +830,10 @@ impl MakerCalcGpuiApp {
                         t!("printers.controls.auto_shutdown_seconds").into_owned()
                     } else if printer_name
                         || editor.fan_range.is_some()
-                        || matches!(editor.choice.control, Control::Flow(_))
+                        || matches!(
+                            editor.choice.control,
+                            Control::Flow(_) | Control::Peripheral(_)
+                        )
                     {
                         editor.choice.label.clone()
                     } else {
@@ -860,6 +879,12 @@ impl MakerCalcGpuiApp {
                                         .or(shutdown_hint)
                                         .or(calibration_hint)
                                         .or(fan_hint)
+                                        .or_else(|| {
+                                            peripherals::hint(
+                                                self.printers.get(&editor.printer),
+                                                editor.choice.control,
+                                            )
+                                        })
                                         .unwrap_or_else(|| {
                                             if clear_plate {
                                                 t!("printers.controls.clear_plate_confirm")
