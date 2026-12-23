@@ -3,6 +3,7 @@
 /.cargo/
 /.reference/
 /.agents/
+/AGENTS.md
 /docs/
 /test/*
 !/test/cloud/
