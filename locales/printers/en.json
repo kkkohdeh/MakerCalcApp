@@ -668,6 +668,17 @@
       "start_blocked": "Drying can start when the printer and dryer are available."
     },
     "controls": {
+      "queue_pause": "Pause queue",
+      "queue_resume": "Resume queue",
+      "queue_start": "Print next in queue",
+      "queue_confirm": "Confirm",
+      "queue_remove": "Remove %{name}",
+      "queue_remove_confirm": "Remove from queue",
+      "queue_pause_help": "No more files from the queue will start. The current print continues.",
+      "queue_resume_help": "The queue is enabled. The next file only starts on its own if the printer has automatic transition turned on.",
+      "queue_start_help": "%{name} will start printing now. Confirm that the bed is clear and nothing blocks its movements.",
+      "queue_remove_help": "The file leaves the queue but stays stored on the printer.",
+      "queue_add": "Add to queue",
       "speed": "Print speed (%)",
       "flow": "Print flow (%)",
       "speed_profile": "%{profile} (%{percent}%)",

@@ -18,6 +18,7 @@ use gpui_kit::{
     rems,
 };
 
+use crate::shared::control::{ControlError, MachineAction, MachineActionKind};
 use crate::shared::printer::PrintStatus;
 use crate::shared::workspace::{DetailRequest, ReadStatus, ResourceId};
 use crate::state::{LanConnection, LocalPrinterId};
@@ -65,6 +66,30 @@ impl MakerCalcGpuiApp {
 }
 
 impl MakerCalcGpuiApp {
+    fn enqueue_file(&mut self, id: LocalPrinterId, file_id: ResourceId, cx: &mut Context<Self>) {
+        let Some(printer) = self.printers.get(&id) else {
+            return;
+        };
+        let (session, epoch) = (printer.session_generation, printer.state.connection_epoch);
+        let action = MachineAction::EnqueuePrint { file_id };
+        let sent = if self.machine_controls.is_pending(id) {
+            Err(ControlError::Busy)
+        } else {
+            printer
+                .operation
+                .machine_action_for_job(epoch, None, action.clone())
+        };
+        match sent {
+            Ok(reply) => self.track_machine_request(id, session, epoch, action, reply, cx),
+            Err(error) => self.push_toast(
+                super::feedback::ToastKind::Error,
+                super::materials::result_message(error),
+                None,
+                cx,
+            ),
+        }
+    }
+
     pub(super) fn select_file(
         &mut self,
         printer_id: LocalPrinterId,
@@ -616,6 +641,17 @@ pub(super) fn files_panel(
                     app.request_start_print(printer_id, fid, fname, cx);
                 }
             }));
+        let queueable = active_file.map(|file| file.id).filter(|_| {
+            printer
+                .detail_state
+                .machine
+                .actions
+                .contains(&MachineActionKind::EnqueuePrint)
+        });
+        let queue_blocked = !printer.detail_state.live
+            || printer.state.connection != LanConnection::Connected
+            || files_status != ReadStatus::Ready
+            || printer.operation_state.is_pending();
         let deletable = active_file
             .filter(|file| delete::available(printer, file.id))
             .cloned();
@@ -623,17 +659,6 @@ pub(super) fn files_panel(
             .w_full()
             .gap_1p5()
             .child(print_button)
-            .when_some(deletable, |col, file| {
-                col.child(
-                    Button::new("delete-selected-file")
-                        .small()
-                        .ghost()
-                        .label(rust_i18n::t!("common.actions.delete"))
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            app.request_file_delete(printer_id, file.clone(), cx);
-                        })),
-                )
-            })
             .when_some(disabled_reason, |col, reason| {
                 col.child(
                     div()
@@ -645,6 +670,29 @@ pub(super) fn files_panel(
                             "files.print.disabled.prefix",
                             reason = reason
                         )),
+                )
+            })
+            .when_some(queueable, |col, file| {
+                col.child(
+                    Button::new("enqueue-selected-file")
+                        .outline()
+                        .w_full()
+                        .label(rust_i18n::t!("printers.controls.queue_add"))
+                        .disabled(queue_blocked)
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.enqueue_file(printer_id, file, cx);
+                        })),
+                )
+            })
+            .when_some(deletable, |col, file| {
+                col.child(
+                    Button::new("delete-selected-file")
+                        .small()
+                        .ghost()
+                        .label(rust_i18n::t!("common.actions.delete"))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.request_file_delete(printer_id, file.clone(), cx);
+                        })),
                 )
             });
 

@@ -494,6 +494,8 @@ pub(in crate::integrations::moonraker) fn build_request(
     );
     let active_or_idle = idle || printing;
     let objects = &source.objects;
+    // Someone at the PC may edit the queue mid-print; remote edits keep the idle rule.
+    let queue_edit = active_or_idle && control.remote.is_none();
     let require_idle = || idle.then_some(()).ok_or(E::InvalidState);
     let mut method = "printer.gcode.script";
     let mut script = None;
@@ -703,7 +705,9 @@ pub(in crate::integrations::moonraker) fn build_request(
             script = Some(cmd.to_owned());
         }
         A::DeleteFile { .. } | A::EnqueuePrint { .. } => {
-            require_idle()?;
+            if !(queue_edit && matches!(control.action, A::EnqueuePrint { .. })) {
+                require_idle()?;
+            }
             let path = target_file(control, source)?;
             match &control.action {
                 A::DeleteFile { .. } => {
@@ -720,7 +724,9 @@ pub(in crate::integrations::moonraker) fn build_request(
         // A stale local catalogue cannot make that safe.
         A::RenameFile { .. } => return Err(E::Unsupported),
         A::RemoveQueuedPrint { .. } => {
-            require_idle()?;
+            if !queue_edit {
+                require_idle()?;
+            }
             let Some(Resource::QueueItem { uid, added_at }) = &control.target else {
                 return Err(E::StaleResource);
             };
@@ -856,3 +862,7 @@ pub(in crate::integrations::moonraker) fn build_request(
     }
     Ok(value)
 }
+
+#[cfg(test)]
+#[path = "../../../../test/integrations/moonraker/control/test.rs"]
+mod tests;

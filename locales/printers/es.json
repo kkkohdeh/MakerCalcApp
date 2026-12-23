@@ -668,6 +668,17 @@
       "start_blocked": "El secado puede iniciarse cuando la impresora y el secador estén disponibles."
     },
     "controls": {
+      "queue_pause": "Pausar cola",
+      "queue_resume": "Reanudar cola",
+      "queue_start": "Imprimir el siguiente de la cola",
+      "queue_confirm": "Confirmar",
+      "queue_remove": "Quitar %{name}",
+      "queue_remove_confirm": "Quitar de la cola",
+      "queue_pause_help": "No se iniciarán más archivos de la cola. La impresión actual continúa.",
+      "queue_resume_help": "La cola queda habilitada. El siguiente archivo solo empieza por sí mismo si la impresora tiene activada la transición automática.",
+      "queue_start_help": "%{name} empezará a imprimirse ahora. Confirma que la cama está libre y nada obstruye los movimientos.",
+      "queue_remove_help": "El archivo sale de la cola, pero sigue guardado en la impresora.",
+      "queue_add": "Añadir a la cola",
       "speed": "Velocidad de impresión (%)",
       "flow": "Flujo de impresión (%)",
       "speed_profile": "%{profile} (%{percent} %)",

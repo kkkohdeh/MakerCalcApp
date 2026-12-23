@@ -21,6 +21,13 @@
 !/test/desktop/notifications/
 /test/desktop/notifications/*
 !/test/desktop/notifications/test.rs
+!/test/integrations/
+/test/integrations/*
+!/test/integrations/moonraker/
+/test/integrations/moonraker/*
+!/test/integrations/moonraker/control/
+/test/integrations/moonraker/control/*
+!/test/integrations/moonraker/control/test.rs
 !/test/shared/
 /test/shared/*
 !/test/shared/notifications/
