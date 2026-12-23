@@ -25,6 +25,7 @@ use super::components::alert_dialog::{
 use super::feedback::{ToastKind, log_config_operation};
 use super::format::format_bytes;
 
+pub(super) mod materials;
 mod print_file;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -286,6 +287,7 @@ impl MakerCalcGpuiApp {
         });
         self.print_bed_leveling = true;
         self.print_material_station = false;
+        self.print_material_assignments.clear();
         self.print_first_layer_inspection = false;
         self.print_flow_calibration = false;
         self.print_timelapse = false;
@@ -334,6 +336,9 @@ impl MakerCalcGpuiApp {
         if !self.print_safety_confirmed || self.print_countdown.unwrap_or(0) > 0 {
             return;
         }
+        let Some(material_assignments) = self.start_print_assignments() else {
+            return;
+        };
         let Some(pending) = self.pending_print.take() else {
             return;
         };
@@ -345,18 +350,14 @@ impl MakerCalcGpuiApp {
             cx,
         ) && let Some(printer) = self.printers.get(&pending.printer_id)
         {
-            let supports_material_option = printer
-                .detail_state
-                .capabilities
-                .start_with_material_station;
             let has_option = |kind| printer.detail_state.machine.print_options.contains(&kind);
             let send_result = printer.actions.try_send(PrinterAction::StartPrint {
                 file_id: pending.file_id,
                 options: StartPrintOptions {
                     bed_leveling: self.print_bed_leveling
                         && has_option(PrintOptionKind::BedLeveling),
-                    material_station: supports_material_option && self.print_material_station,
-                    material_assignments: Vec::new(),
+                    material_station: self.prints_from_station(printer),
+                    material_assignments,
                     first_layer_inspection: self.print_first_layer_inspection
                         && has_option(PrintOptionKind::FirstLayerInspection),
                     flow_calibration: self.print_flow_calibration
@@ -632,7 +633,11 @@ impl MakerCalcGpuiApp {
         );
         let countdown = self.print_countdown.unwrap_or(0);
         let is_counting = self.print_safety_confirmed && countdown > 0;
-        let is_ready = self.print_safety_confirmed && countdown == 0;
+        // The materials to assign come from the file, so the station waits for it.
+        let reading = printer.is_some_and(|printer| print_file::reading(printer, &pending));
+        let is_ready = self.print_safety_confirmed
+            && countdown == 0
+            && self.start_print_assignments().is_some();
         let status_label = if is_counting {
             t!("printers.confirmations.start.wait", seconds = countdown).into_owned()
         } else {
@@ -706,25 +711,22 @@ impl MakerCalcGpuiApp {
                                             options
                                                 .child(
                                                     Checkbox::new("print-material-station")
-                                                        .disabled(presence.closing)
+                                                        .disabled(presence.closing || reading)
                                                         .label(
                                                             t!("printers.confirmations.start.material_station")
                                                                 .into_owned(),
                                                         )
                                                         .checked(self.print_material_station)
                                                         .on_change(cx.listener(|app, value, _, cx| {
-                                                            app.print_material_station = *value;
-                                                            cx.notify();
+                                                            app.set_print_material_station(*value, cx);
                                                         })),
                                                 )
-                                                .child(
-                                                    div()
-                                                        .id("start-print-material-help")
-                                                        .test_support()
-                                                        .text_xs()
-                                                        .whitespace_normal()
-                                                        .text_color(cx.theme().warning)
-                                                        .child(t!("printers.confirmations.start.material_help")),
+                                                .children(
+                                                    printer
+                                                        .filter(|printer| self.prints_from_station(printer))
+                                                        .map(|printer| self.render_material_assignments(
+                                                            printer, pending.file_id, presence.closing, cx,
+                                                        )),
                                                 )
                                         }),
                                 )

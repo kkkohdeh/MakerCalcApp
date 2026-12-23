@@ -62,6 +62,7 @@ impl MakerCalcGpuiApp {
             machine_controls: Default::default(),
             print_bed_leveling: true,
             print_material_station: false,
+            print_material_assignments: Default::default(),
             print_first_layer_inspection: false,
             print_flow_calibration: false,
             print_timelapse: false,

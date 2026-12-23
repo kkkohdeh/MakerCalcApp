@@ -186,6 +186,7 @@ pub(crate) struct MakerCalcGpuiApp {
     pending_print_control: Option<confirmations::PendingPrintControl>,
     pub(super) print_bed_leveling: bool,
     pub(super) print_material_station: bool,
+    print_material_assignments: confirmations::materials::Assignments,
     pub(super) print_first_layer_inspection: bool,
     pub(super) print_flow_calibration: bool,
     pub(super) print_timelapse: bool,

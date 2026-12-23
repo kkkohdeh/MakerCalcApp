@@ -21,6 +21,11 @@
 !/test/desktop/notifications/
 /test/desktop/notifications/*
 !/test/desktop/notifications/test.rs
+!/test/gpui_app/
+/test/gpui_app/*
+!/test/gpui_app/start_print/
+/test/gpui_app/start_print/*
+!/test/gpui_app/start_print/test.rs
 !/test/integrations/
 /test/integrations/*
 !/test/integrations/moonraker/
