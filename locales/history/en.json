@@ -31,7 +31,6 @@
     "detail": {
       "close": "Close details",
       "progress": "Recorded progress",
-      "ended": "Finished (UTC)",
       "total_time": "Total elapsed time",
       "materials": "Reported materials",
       "source": "Record source",

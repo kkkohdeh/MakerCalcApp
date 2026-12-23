@@ -7,7 +7,6 @@ use super::components::data_table::DataTable;
 use super::components::date_picker::DatePicker;
 use super::components::input::Input;
 use super::components::pagination::{self, Pagination};
-use super::components::tooltip::TooltipExt as _;
 use gpui_kit::component::calendar::{CalendarState, Date};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
@@ -15,9 +14,9 @@ use gpui_kit::component::table::{TableEvent, TableState};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Role, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas, div, px, relative,
+    AnyElement, App, AppContext as _, Context, Div, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px, relative,
 };
 
 use crate::config::Protocol;
@@ -683,27 +682,37 @@ pub(super) fn history_panel(
         .delegate()
         .selected_record()
         .map(|record| {
-            history_record_detail(
-                record,
-                window.viewport_size().width.as_f32() < 900.,
-                Some(
-                    Button::new("history-detail-close")
-                        .small()
-                        .ghost()
-                        .icon(IconName::Close)
-                        .accessibility_label(t!("history.detail.close").into_owned())
-                        .tooltip(t!("history.detail.close").into_owned())
-                        .on_click(cx.listener(|app, _, window, cx| {
-                            app.history_view.table.update(cx, |state, cx| {
-                                state.delegate_mut().selected = None;
-                                state.clear_selection(cx);
-                                state.focus_handle(cx).focus(window, cx);
-                            });
-                            cx.notify();
-                        })),
-                ),
-                cx,
-            )
+            let columns = if window.viewport_size().width.as_f32() < 900. {
+                2
+            } else {
+                5
+            };
+            record_card(cx)
+                .id("history-row-detail")
+                .test_support()
+                // Shorter than in the sidebar: the table above needs the room.
+                .p_3()
+                .gap_3()
+                .child(record_heading(record, &printer.name, cx).px_8())
+                .child(record_facts(record, columns, cx))
+                .child(
+                    div().absolute().top_2().right_2().child(
+                        Button::new("history-detail-close")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Close)
+                            .accessibility_label(t!("history.detail.close").into_owned())
+                            .tooltip(t!("history.detail.close").into_owned())
+                            .on_click(cx.listener(|app, _, window, cx| {
+                                app.history_view.table.update(cx, |state, cx| {
+                                    state.delegate_mut().selected = None;
+                                    state.clear_selection(cx);
+                                    state.focus_handle(cx).focus(window, cx);
+                                });
+                                cx.notify();
+                            })),
+                    ),
+                )
         });
     if let Some(detail) = detail {
         body = body.child(
@@ -712,7 +721,7 @@ pub(super) fn history_panel(
                 .test_support()
                 .relative()
                 .min_h_0()
-                .max_h(relative(0.3))
+                .max_h(relative(0.34))
                 .overflow_y_scroll()
                 .track_scroll(&view.detail_scroll)
                 .map(|area| {
@@ -780,20 +789,65 @@ pub(super) fn history_panel(
     .into_any_element()
 }
 
-fn history_record_detail(
-    record: &HistoryRecord,
-    compact: bool,
-    close: Option<Button>,
-    cx: &App,
-) -> AnyElement {
+/// The recorded print as one centered block: name, where and when it ran.
+fn record_heading(record: &HistoryRecord, printer: &str, cx: &App) -> Div {
+    let name = record
+        .job
+        .print_name
+        .clone()
+        .unwrap_or_else(|| t!("history.missing_name").into_owned());
+    let line = |text: String| {
+        div()
+            .w_full()
+            .text_xs()
+            .font_normal()
+            .whitespace_normal()
+            .text_color(cx.theme().muted_foreground)
+            .child(text)
+    };
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .text_center()
+        .child(
+            div()
+                .id("history-detail-name")
+                .test_support()
+                .w_full()
+                .text_sm()
+                .font_medium()
+                .whitespace_normal()
+                .child(name),
+        )
+        .child(line(format!(
+            "{printer} · {}",
+            print_status_label(record.job.print_state)
+        )))
+        .children(
+            record
+                .ended_at
+                .map(|date| line(date.format("%Y-%m-%d %H:%M UTC").to_string())),
+        )
+}
+
+fn record_card(cx: &App) -> Div {
+    v_flex()
+        .relative()
+        .min_w_0()
+        .p_4()
+        .gap_4()
+        .text_center()
+        .rounded(px(12.))
+        .bg(cx.theme().group_box)
+        .border_1()
+        .border_color(cx.theme().border)
+}
+
+fn record_facts(record: &HistoryRecord, columns: u16, cx: &App) -> Div {
     let progress = record
         .job
         .print_progress_pct
         .map(|value| format!("{value:.1} %"))
-        .unwrap_or_else(|| "—".into());
-    let end = record
-        .ended_at
-        .map(|date| date.format("%Y-%m-%d %H:%M UTC").to_string())
         .unwrap_or_else(|| "—".into());
     let elapsed = record
         .ended_at
@@ -812,108 +866,49 @@ fn history_record_detail(
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "—".into());
     let source = match record.source {
-        HistorySource::Native => t!("history.source.native").into_owned(),
-        HistorySource::Observed => t!("history.source.observed").into_owned(),
+        HistorySource::Native => t!("history.source.native"),
+        HistorySource::Observed => t!("history.source.observed"),
     };
     let capture = if record.incomplete {
         t!("history.incomplete")
     } else {
         t!("history.capture_unmarked")
     };
-    let name = record
-        .job
-        .print_name
-        .clone()
-        .unwrap_or_else(|| t!("history.missing_name").into_owned());
-    let name_tooltip = name.clone();
-    v_flex()
-        .id("history-row-detail")
-        .test_support()
-        .w_full()
-        .min_w_0()
-        .gap_3()
-        .pt_3()
-        .border_t_1()
-        .border_color(cx.theme().border)
-        .child(
-            h_flex()
-                .w_full()
+    div().grid().grid_cols(columns).gap_4().children(
+        [
+            (t!("history.detail.progress"), progress),
+            (t!("history.detail.total_time"), elapsed),
+            (t!("history.detail.materials"), materials),
+            (t!("history.detail.source"), source.into_owned()),
+            (t!("history.detail.capture"), capture.into_owned()),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (label, value))| {
+            v_flex()
+                .id(("history-detail-field", index))
+                .test_support()
+                .role(Role::Group)
+                .aria_label(format!("{label}: {value}"))
                 .min_w_0()
-                .gap_2()
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_base()
-                        .font_medium()
-                        .id("history-detail-name")
-                        .test_support()
-                        .app_tooltip(move |_, cx| {
-                            cx.new(|_| {
-                                gpui_kit::component::tooltip::Tooltip::new(name_tooltip.clone())
-                            })
-                            .into()
-                        })
-                        .child(name),
+                        .w_full()
+                        .text_xs()
+                        .whitespace_normal()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(label.into_owned()),
                 )
-                .when_some(close, |row, close| row.child(close)),
-        )
-        .child(
-            div()
-                .grid()
-                .when(compact, |grid| grid.grid_cols(1))
-                .when(!compact, |grid| grid.grid_cols(2))
-                .gap_3()
-                .children(
-                    [
-                        (t!("history.detail.progress").into_owned(), progress),
-                        (t!("history.detail.ended").into_owned(), end),
-                        (t!("history.detail.total_time").into_owned(), elapsed),
-                        (t!("history.detail.materials").into_owned(), materials),
-                        (t!("history.detail.source").into_owned(), source),
-                        (
-                            t!("history.detail.capture").into_owned(),
-                            capture.into_owned(),
-                        ),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, (label, value))| {
-                        let tooltip = value.clone();
-                        v_flex()
-                            .id(("history-detail-field", index))
-                            .test_support()
-                            .role(Role::Group)
-                            .aria_label(format!("{label}: {value}"))
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(label),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_medium()
-                                    .truncate()
-                                    .id(("history-detail-value", index))
-                                    .test_support()
-                                    .aria_label(value.clone())
-                                    .app_tooltip(move |_, cx| {
-                                        cx.new(|_| {
-                                            gpui_kit::component::tooltip::Tooltip::new(
-                                                tooltip.clone(),
-                                            )
-                                        })
-                                        .into()
-                                    })
-                                    .child(value),
-                            )
-                    }),
-                ),
-        )
-        .into_any_element()
+                .child(
+                    div()
+                        .id(("history-detail-value", index))
+                        .test_support()
+                        .w_full()
+                        .text_sm()
+                        .font_medium()
+                        .whitespace_normal()
+                        .child(value),
+                )
+        }),
+    )
 }

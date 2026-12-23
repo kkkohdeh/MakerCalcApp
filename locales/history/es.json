@@ -31,7 +31,6 @@
     "detail": {
       "close": "Cerrar detalle",
       "progress": "Progreso registrado",
-      "ended": "Fin (UTC)",
       "total_time": "Tiempo total transcurrido",
       "materials": "Materiales declarados",
       "source": "Origen del registro",

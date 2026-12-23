@@ -406,6 +406,33 @@ impl SidebarItem for SidebarRecord {
         let tooltip = name.clone();
         let label = format!("{name} · {}", self.printer);
         let on_click = self.on_click;
+        let trigger = BaseButton::new(("global-history-row", self.index))
+            .accessibility_label(label.clone())
+            .aria_expanded(self.selected)
+            .on_click(move |event, window, cx| on_click(event, window, cx));
+        if self.selected {
+            let heading = super::record_heading(record, &self.printer, cx);
+            return div()
+                .id(("global-history-item", self.index))
+                .test_support()
+                .w_full()
+                .min_w_0()
+                .p_2()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .child(
+                    super::record_card(cx)
+                        .id(("global-history-content", self.index))
+                        .test_support()
+                        .role(Role::Region)
+                        .aria_label(label)
+                        .w_full()
+                        .child(
+                            Item::new(("global-history-row", self.index), trigger, heading).bare(),
+                        )
+                        .child(super::record_facts(record, 1, cx)),
+                );
+        }
         let content = item::content()
             .child(
                 item::title()
@@ -449,40 +476,16 @@ impl SidebarItem for SidebarRecord {
             .when(record.incomplete, |row| {
                 row.child(item::description(cx).child(t!("history.sidebar.partial")))
             });
-        let trigger = Item::new(
-            ("global-history-row", self.index),
-            BaseButton::new(("global-history-row", self.index))
-                .accessibility_label(label.clone())
-                .aria_expanded(self.selected)
-                .on_click(move |event, window, cx| on_click(event, window, cx)),
-            content,
-        )
-        .selected(self.selected);
-        // Reading/selecting the panel must not activate the trigger again.
-        v_flex()
+        let trigger = Item::new(("global-history-row", self.index), trigger, content);
+        div()
             .id(("global-history-item", self.index))
             .test_support()
             .role(Role::Group)
-            .aria_label(label.clone())
+            .aria_label(label)
             .w_full()
             .min_w_0()
             .border_b_1()
             .border_color(cx.theme().border)
-            .when(self.selected, |root| root.bg(cx.theme().list_active))
             .child(trigger)
-            .when(self.selected, |root| {
-                root.child(
-                    div()
-                        .id(("global-history-content", self.index))
-                        .test_support()
-                        .role(Role::Region)
-                        .aria_label(label)
-                        .w_full()
-                        .min_w_0()
-                        .px_3()
-                        .pb(px(10.))
-                        .child(super::history_record_detail(record, true, None, cx)),
-                )
-            })
     }
 }

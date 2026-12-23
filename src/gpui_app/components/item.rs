@@ -30,7 +30,7 @@ pub(in crate::gpui_app) struct Item {
     trigger: BaseButton,
     content: AnyElement,
     outline: bool,
-    selected: bool,
+    bare: bool,
     disabled: bool,
     tooltip: Option<SharedString>,
 }
@@ -45,7 +45,7 @@ impl Item {
             trigger,
             content: content.into_any_element(),
             outline: false,
-            selected: false,
+            bare: false,
             disabled: false,
             tooltip: None,
         }
@@ -54,8 +54,9 @@ impl Item {
         self.outline = true;
         self
     }
-    pub(in crate::gpui_app) fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
+    /// For an item that heads its own card: a hover fill would draw a box inside it.
+    pub(in crate::gpui_app) fn bare(mut self) -> Self {
+        self.bare = true;
         self
     }
     pub(in crate::gpui_app) fn disabled(mut self, disabled: bool) -> Self {
@@ -106,9 +107,7 @@ impl RenderOnce for Item {
         let ring = theme.ring;
         let foreground = theme.foreground;
         let target = Paint {
-            background: if self.selected {
-                theme.list_active
-            } else if hovered {
+            background: if hovered && !self.bare {
                 if self.outline {
                     theme.muted
                 } else {
