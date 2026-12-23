@@ -1816,7 +1816,10 @@ async fn bridge(
                 });
             }
             Some(model::CameraRequest::Load { id }) = camera_io.requests.recv() => {
-                let result = match projection.resolve(id).filter(|_| projection.state.live) {
+                // Notices also capture with the detail closed, so the source must be live, not the view.
+                let live = detail.state.borrow().live
+                    && context.telemetry.borrow().connection == crate::state::LanConnection::Connected;
+                let result = match projection.resolve(id).filter(|_| live) {
                     Some(Resource::Camera(uid)) => camera.requests.try_send(camera::CameraRequest::Load { uid: uid.clone() }).map_err(|_| "Hay una captura pendiente."),
                     _ => Err("La cámara ya no está disponible. Actualiza la lista."),
                 };

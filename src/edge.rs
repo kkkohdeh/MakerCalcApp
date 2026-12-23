@@ -429,6 +429,7 @@ impl EdgeActor {
                         crate::desktop::notifications::show(
                             None,
                             crate::i18n::t!("settings.notifications.test_body").into_owned(),
+                            None,
                         )
                     })
                     .await

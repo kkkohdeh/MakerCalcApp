@@ -1,4 +1,5 @@
 //! Process-local printer events, produced before latest-state watch channels can coalesce.
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -13,6 +14,8 @@ pub(crate) const QUEUE_CAPACITY: usize = 128;
 pub(crate) enum NoticeKind {
     Completed,
     PrintError,
+    Paused,
+    Alert,
     Offline,
     Online,
 }
@@ -27,6 +30,8 @@ pub(crate) struct PrinterNotice {
 #[derive(Debug, Default)]
 struct Tracker {
     active: bool,
+    paused: bool,
+    alerts: BTreeSet<(String, String)>,
     offline: bool,
     overflow_reported: bool,
 }
@@ -62,8 +67,31 @@ impl NoticeCapture {
             tracker.offline = false;
             self.emit(NoticeKind::Online, at, &mut tracker);
         }
+        let was_active = tracker.active;
+        let was_paused = std::mem::take(&mut tracker.paused);
+        let mut new_alert = false;
+        let known = !matches!(observation.status, Some(PrintStatus::Unknown) | None);
+        // A known state without an alert list has none raised; an unknown one says nothing.
+        if let Some(alerts) = observation.alerts.as_deref().or(known.then_some(&[])) {
+            let current: BTreeSet<_> = alerts
+                .iter()
+                .filter(|alert| !matches!(alert.category.as_str(), "hms_info" | "hms_unknown"))
+                .map(|alert| (alert.category.clone(), alert.message.clone()))
+                .collect();
+            new_alert = !current.is_subset(&tracker.alerts);
+            tracker.alerts = current;
+        }
         match observation.status {
-            Some(PrintStatus::Printing | PrintStatus::Paused) => tracker.active = true,
+            Some(status @ (PrintStatus::Printing | PrintStatus::Paused)) => {
+                tracker.active = true;
+                tracker.paused = status == PrintStatus::Paused;
+                // A job already paused or alerting at startup is not news.
+                if was_active && tracker.paused && !was_paused {
+                    self.emit(NoticeKind::Paused, at, &mut tracker);
+                } else if was_active && new_alert {
+                    self.emit(NoticeKind::Alert, at, &mut tracker);
+                }
+            }
             Some(PrintStatus::Completed | PrintStatus::Error) => {
                 if tracker.active {
                     let kind = if observation.status == Some(PrintStatus::Completed) {
@@ -76,7 +104,12 @@ impl NoticeCapture {
                 tracker.active = false;
             }
             Some(PrintStatus::Idle | PrintStatus::Cancelled) => tracker.active = false,
-            Some(PrintStatus::Unknown) | None => {}
+            Some(PrintStatus::Unknown) | None => {
+                tracker.paused = was_paused;
+                if was_active && new_alert {
+                    self.emit(NoticeKind::Alert, at, &mut tracker);
+                }
+            }
         }
     }
 
@@ -130,3 +163,7 @@ impl NoticeCapture {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../test/shared/notifications/test.rs"]
+mod tests;

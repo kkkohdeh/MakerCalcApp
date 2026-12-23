@@ -3,7 +3,7 @@
     "notifications": {
       "title": "Windows notifications",
       "enable": "Notify me about prints in Windows",
-      "help": "Confirmed completions and errors; connection lost during a print after 30 s. Also works in the tray. Windows may silence notifications.",
+      "help": "Confirmed completions, pauses, alerts and errors; connection lost during a print after 30 s. Includes a photo when the camera is available. Also works in the tray. Windows may silence notifications.",
       "test": "Send a test",
       "test_body": "MakerCalc notifications are ready. Click this notification to open the app.",
       "requested": "Request sent to Windows. System notification settings determine whether it is displayed.",

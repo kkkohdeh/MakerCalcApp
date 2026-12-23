@@ -116,7 +116,12 @@ fn registered() -> Result<(), String> {
     Ok(())
 }
 
-fn document(activation: Activation, title: &str, body: &str) -> windows::core::Result<XmlDocument> {
+fn document(
+    activation: Activation,
+    title: &str,
+    body: &str,
+    photo: Option<&str>,
+) -> windows::core::Result<XmlDocument> {
     let document = XmlDocument::new()?;
     // The only interpolated attribute comes from our closed, numeric activation type.
     document.LoadXml(&HSTRING::from(format!(
@@ -134,25 +139,58 @@ fn document(activation: Activation, title: &str, body: &str) -> windows::core::R
             .Item(index as u32)?
             .AppendChild(&document.CreateTextNode(&HSTRING::from(bounded))?)?;
     }
+    if let Some(photo) = photo {
+        let image = document.CreateElement(&HSTRING::from("image"))?;
+        image.SetAttribute(&HSTRING::from("placement"), &HSTRING::from("hero"))?;
+        image.SetAttribute(&HSTRING::from("src"), &HSTRING::from(photo))?;
+        document
+            .GetElementsByTagName(&HSTRING::from("binding"))?
+            .Item(0)?
+            .AppendChild(&image)?;
+    }
     Ok(document)
 }
 
+/// Windows reads toast images from disk. One file per printer is overwritten by the next notice.
+fn save_photo(printer: LocalPrinterId, photo: &[u8]) -> Option<String> {
+    let directory = std::env::temp_dir().join("MakerCalc");
+    std::fs::create_dir_all(&directory).ok()?;
+    let extension = if photo.starts_with(&[0xff, 0xd8]) {
+        "jpg"
+    } else {
+        "png"
+    };
+    let path = directory.join(format!("notice-{}.{extension}", printer.0));
+    std::fs::write(&path, photo).ok()?;
+    Some(url::Url::from_file_path(path).ok()?.into())
+}
+
+/// A contextual in-app view already exists when MakerCalc is the foreground app.
+pub(crate) fn in_foreground() -> bool {
+    let mut foreground_pid = 0;
+    // SAFETY: both calls accept a null foreground window; the pid buffer outlives the call.
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
+            windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow(),
+            &mut foreground_pid,
+        );
+    }
+    foreground_pid == std::process::id()
+}
+
 /// Called serially on Tokio's blocking pool. Failure never interrupts printer monitoring.
-pub(crate) fn show(printer: Option<LocalPrinterId>, body: String) -> Result<(), String> {
-    if printer.is_some() {
-        let mut foreground_pid = 0;
-        // A contextual in-app view already exists when MakerCalc is the foreground app.
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
-                windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow(),
-                &mut foreground_pid,
-            );
-        }
-        if foreground_pid == std::process::id() {
-            return Ok(());
-        }
+pub(crate) fn show(
+    printer: Option<LocalPrinterId>,
+    body: String,
+    photo: Option<bytes::Bytes>,
+) -> Result<(), String> {
+    if printer.is_some() && in_foreground() {
+        return Ok(());
     }
     registered()?;
+    let photo = printer
+        .zip(photo)
+        .and_then(|(printer, photo)| save_photo(printer, &photo));
     let result = (|| -> windows::core::Result<()> {
         let _apartment = Apartment::enter()?;
         let notifier = if super::package::is_packaged() {
@@ -172,8 +210,12 @@ pub(crate) fn show(printer: Option<LocalPrinterId>, body: String) -> Result<(), 
             Err(error) => return Err(error),
         }
         let activation = printer.map_or(Activation::Open, Activation::Printer);
-        let toast =
-            ToastNotification::CreateToastNotification(&document(activation, "MakerCalc", &body)?)?;
+        let toast = ToastNotification::CreateToastNotification(&document(
+            activation,
+            "MakerCalc",
+            &body,
+            photo.as_deref(),
+        )?)?;
         toast.SetGroup(&HSTRING::from("printers"))?;
         toast.SetTag(&HSTRING::from(
             printer.map_or_else(|| "test".into(), |id| format!("{:016x}", id.0)),
@@ -188,3 +230,7 @@ pub(crate) fn show(printer: Option<LocalPrinterId>, body: String) -> Result<(), 
     })();
     result.map_err(|error| t!("settings.notifications.failed", error = error.code()).into_owned())
 }
+
+#[cfg(test)]
+#[path = "../../test/desktop/notifications/test.rs"]
+mod tests;

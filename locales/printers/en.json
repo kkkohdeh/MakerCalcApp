@@ -10,6 +10,8 @@
     },
     "notifications": {
       "completed": "%{name}: print completed.",
+      "paused": "%{name}: print paused. The printer may need your attention.",
+      "alert": "%{name}: the printer reports an alert during the print. Open the app to review it.",
       "error": "%{name}: the print ended with an error. Open the app to review it.",
       "disconnected": "%{name}: connection lost during a print for more than 30 s. The final status is not confirmed."
     },

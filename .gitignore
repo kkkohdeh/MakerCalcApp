@@ -16,6 +16,16 @@
 !/test/discovery/recovery/
 /test/discovery/recovery/*
 !/test/discovery/recovery/test.rs
+!/test/desktop/
+/test/desktop/*
+!/test/desktop/notifications/
+/test/desktop/notifications/*
+!/test/desktop/notifications/test.rs
+!/test/shared/
+/test/shared/*
+!/test/shared/notifications/
+/test/shared/notifications/*
+!/test/shared/notifications/test.rs
 /Vault/
 /.github/
 /contracts/

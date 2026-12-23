@@ -3,7 +3,7 @@
     "notifications": {
       "title": "Notificaciones de Windows",
       "enable": "Avisar sobre impresiones en Windows",
-      "help": "Finales y errores confirmados; conexión perdida durante una impresión después de 30 s. Funciona también en la bandeja. Windows puede silenciar los avisos.",
+      "help": "Finales, pausas, alertas y errores confirmados; conexión perdida durante una impresión después de 30 s. Incluye una foto si la cámara está disponible. Funciona también en la bandeja. Windows puede silenciar los avisos.",
       "test": "Enviar una prueba",
       "test_body": "Las notificaciones de MakerCalc están listas. Pulsa este aviso para abrir la app.",
       "requested": "Solicitud enviada a Windows. La configuración de notificaciones del sistema determina si se muestra.",

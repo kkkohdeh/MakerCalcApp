@@ -1,15 +1,19 @@
 //! One event consumer for the whole app, independent of GPUI visibility.
 use std::collections::BTreeMap;
 use std::time::Duration;
+
+use bytes::Bytes;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use super::UiRegistry;
+use super::{UiPrinterReceiver, UiRegistry};
 use crate::i18n::t;
 use crate::shared::notifications::{NoticeKind, PrinterNotice};
+use crate::shared::workspace::{CameraRequest, ReadStatus};
 use crate::state::{LanConnection, LocalPrinterId};
 
 const DISCONNECT_GRACE: Duration = Duration::from_secs(30);
+const PHOTO_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 struct PendingDisconnects(BTreeMap<LocalPrinterId, Instant>);
@@ -85,32 +89,83 @@ pub(super) async fn run(
                 let Some(notice) = notice else { return; };
                 if !*enabled.borrow() { continue; }
                 if let Some(kind) = pending.consume(notice) {
-                    let name = registry.borrow().printers.iter().find(|p| p.id == notice.printer_id).map(|p| p.name.clone());
-                    if let Some(name) = name { deliver(notice.printer_id, kind, name, &mut reported_failure).await; }
+                    let printer = registry.borrow().printers.iter().find(|p| p.id == notice.printer_id).cloned();
+                    if let Some(printer) = printer {
+                        let photo = if crate::desktop::notifications::in_foreground() {
+                            None
+                        } else {
+                            // The photo is optional: a slow camera never blocks shutdown.
+                            tokio::select! {
+                                _ = shutdown.changed() => return,
+                                photo = photo(&printer) => photo,
+                            }
+                        };
+                        deliver(printer.id, kind, printer.name, photo, &mut reported_failure).await;
+                    }
                 }
             }
             _ = wait_until(pending.next()) => {
                 if !*enabled.borrow() { pending.0.clear(); continue; }
                 for id in pending.take_due(Instant::now()) {
                     let name = registry.borrow().printers.iter().find(|p| p.id == id && p.receiver.borrow().connection != LanConnection::Connected).map(|p| p.name.clone());
-                    if let Some(name) = name { deliver(id, NoticeKind::Offline, name, &mut reported_failure).await; }
+                    if let Some(name) = name { deliver(id, NoticeKind::Offline, name, None, &mut reported_failure).await; }
                 }
             }
         }
     }
 }
 
-async fn deliver(id: LocalPrinterId, kind: NoticeKind, name: String, reported_failure: &mut bool) {
+async fn photo(printer: &UiPrinterReceiver) -> Option<Bytes> {
+    let id = printer
+        .detail
+        .state
+        .borrow()
+        .cameras
+        .value
+        .iter()
+        .flatten()
+        .find(|camera| camera.enabled != Some(false))?
+        .id;
+    let requested_at = std::time::Instant::now();
+    let mut state = printer.camera.state.clone();
+    printer
+        .camera
+        .requests
+        .try_send(CameraRequest::Load { id })
+        .ok()?;
+    let state = tokio::time::timeout(
+        PHOTO_TIMEOUT,
+        state.wait_for(|state| {
+            state.status == ReadStatus::Ready
+                && state.received_at.is_some_and(|at| at >= requested_at)
+        }),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    state.frame.clone()
+}
+
+async fn deliver(
+    id: LocalPrinterId,
+    kind: NoticeKind,
+    name: String,
+    photo: Option<Bytes>,
+    reported_failure: &mut bool,
+) {
     let message = match kind {
         NoticeKind::Completed => t!("printers.notifications.completed", name = name).into_owned(),
         NoticeKind::PrintError => t!("printers.notifications.error", name = name).into_owned(),
+        NoticeKind::Paused => t!("printers.notifications.paused", name = name).into_owned(),
+        NoticeKind::Alert => t!("printers.notifications.alert", name = name).into_owned(),
         NoticeKind::Offline => t!("printers.notifications.disconnected", name = name).into_owned(),
         NoticeKind::Online => return,
     };
     // Only this consumer awaits native calls: at most one is in flight, never on a LAN or UI task.
-    let result =
-        tokio::task::spawn_blocking(move || crate::desktop::notifications::show(Some(id), message))
-            .await;
+    let result = tokio::task::spawn_blocking(move || {
+        crate::desktop::notifications::show(Some(id), message, photo)
+    })
+    .await;
     match result {
         Ok(Ok(())) => *reported_failure = false,
         error if !*reported_failure => {

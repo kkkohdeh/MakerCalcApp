@@ -10,6 +10,8 @@
     },
     "notifications": {
       "completed": "%{name}: impresión finalizada.",
+      "paused": "%{name}: impresión en pausa. La impresora puede necesitar que la revises.",
+      "alert": "%{name}: la impresora muestra una alerta durante la impresión. Abre la app para revisarla.",
       "error": "%{name}: la impresión terminó con un error. Abre la app para revisarla.",
       "disconnected": "%{name}: conexión perdida durante una impresión durante más de 30 s. El estado final no está confirmado."
     },
