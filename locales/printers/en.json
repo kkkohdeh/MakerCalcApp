@@ -392,6 +392,7 @@
         "title": "Start print",
         "printer": "On %{name}",
         "modified": "Modified %{date}",
+        "changed": "This file changed after this print. It may not be the same G-code.",
         "options": "Print options",
         "gcode_options": "Bed leveling and material setup follow this file’s G-code and the printer configuration.",
         "safety_title": "Before starting",

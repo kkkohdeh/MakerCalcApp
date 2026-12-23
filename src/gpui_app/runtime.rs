@@ -167,6 +167,7 @@ impl MakerCalcGpuiApp {
                     app.sync_printer_alerts(cx);
                     app.sync_detail_interest();
                     app.refresh_cameras();
+                    app.retry_reprint_files(cx);
                     if updated {
                         app.notify_if_visible(cx);
                     }
@@ -377,6 +378,7 @@ impl MakerCalcGpuiApp {
                     if app
                         .update(cx, |app, cx| {
                             let on_screen = app.detail_on_screen(id);
+                            let reprinting = app.reprint_printer(cx) == Some(id);
                             if let Some(printer) = app.printers.get_mut(&id) {
                                 let should_fetch_history = app.visual_active
                                     && detail.live
@@ -393,7 +395,15 @@ impl MakerCalcGpuiApp {
                                         )
                                     })
                                     .flatten();
+                                let read_files = reprinting
+                                    && detail.live
+                                    && (!printer.detail_state.live
+                                        || printer.detail_state.generation != detail.generation);
                                 printer.detail_state = detail;
+                                if read_files {
+                                    let _ =
+                                        printer.detail.requests.try_send(DetailRequest::ListFiles);
+                                }
                                 if should_fetch_history {
                                     let _ = printer
                                         .detail

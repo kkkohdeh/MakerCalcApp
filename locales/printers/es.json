@@ -392,6 +392,7 @@
         "title": "Iniciar impresión",
         "printer": "En %{name}",
         "modified": "Modificado %{date}",
+        "changed": "Este archivo cambió después de esta impresión. Puede no ser el mismo G-code.",
         "options": "Opciones de impresión",
         "gcode_options": "La nivelación de cama y los materiales siguen el G-code de este archivo y la configuración de la impresora.",
         "safety_title": "Antes de iniciar",

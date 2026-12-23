@@ -1,5 +1,13 @@
 {
   "history": {
+    "reprint": {
+      "action": "Volver a imprimir",
+      "searching": "Buscando el archivo en la impresora…",
+      "not_found": "Este archivo ya no está en la impresora.",
+      "not_listed": "El archivo no aparece en la parte de la lista que informó la impresora.",
+      "duplicate": "Hay varios archivos con este nombre. Elige el correcto en Archivos.",
+      "unreadable": "No se pudo leer la lista de archivos de la impresora."
+    },
     "sidebar": {
       "toggle": "Historial",
       "title": "Historial de impresión",

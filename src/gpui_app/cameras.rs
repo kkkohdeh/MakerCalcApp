@@ -42,7 +42,13 @@ impl MakerCalcGpuiApp {
     }
 
     pub(super) fn detail_on_screen(&self, id: LocalPrinterId) -> bool {
-        self.selected == Some(id) || self.cameras_on_screen()
+        self.selected == Some(id)
+            || self.cameras_on_screen()
+            || self.global_history_printer() == Some(id)
+            || self
+                .pending_print
+                .as_ref()
+                .is_some_and(|pending| pending.printer_id == id)
     }
 
     /// Detail reads cost printer traffic, so only the printers on screen keep them on.

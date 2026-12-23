@@ -1,6 +1,7 @@
 use super::components::button::Button;
 use super::components::checkbox::Checkbox;
 use crate::i18n::t;
+use chrono::{DateTime, Utc};
 use gpui_kit::base::{FocusTrapElement as _, StyledExt as _, TestSupportExt as _};
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -41,6 +42,8 @@ pub(in crate::gpui_app) struct PendingPrint {
     pub(in crate::gpui_app) connection_epoch: u64,
     pub(in crate::gpui_app) file_id: ResourceId,
     pub(in crate::gpui_app) file_name: String,
+    /// When the recorded print being repeated ended; `None` outside the history.
+    pub(in crate::gpui_app) printed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -272,6 +275,7 @@ impl MakerCalcGpuiApp {
         printer_id: LocalPrinterId,
         file_id: ResourceId,
         file_name: String,
+        printed_at: Option<DateTime<Utc>>,
         cx: &mut Context<Self>,
     ) {
         let (session_generation, connection_epoch) = self
@@ -284,6 +288,7 @@ impl MakerCalcGpuiApp {
             connection_epoch,
             file_id,
             file_name,
+            printed_at,
         });
         self.print_bed_leveling = true;
         self.print_material_station = false;
@@ -638,7 +643,7 @@ impl MakerCalcGpuiApp {
         let is_ready = self.print_safety_confirmed
             && countdown == 0
             && self.start_print_assignments().is_some();
-        let warnings = printer
+        let mut warnings = printer
             .map(|printer| {
                 let station = self
                     .prints_from_station(printer)
@@ -646,6 +651,9 @@ impl MakerCalcGpuiApp {
                 materials::warnings(printer, pending.file_id, station)
             })
             .unwrap_or_default();
+        if printer.is_some_and(|printer| print_file::changed(printer, &pending)) {
+            warnings.push(t!("printers.confirmations.start.changed").into_owned());
+        }
         let status_label = if is_counting {
             t!("printers.confirmations.start.wait", seconds = countdown).into_owned()
         } else {

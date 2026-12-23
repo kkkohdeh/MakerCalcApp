@@ -9,6 +9,7 @@ use gpui_kit::{
 use super::{PendingPrint, t};
 use crate::gpui_app::PrinterEntry;
 use crate::gpui_app::format::{format_bytes, format_duration};
+use crate::gpui_app::history::reprint::changed_since;
 use crate::shared::workspace::{FileDetails, PrinterFile, ReadStatus};
 
 pub(super) fn reading(printer: &PrinterEntry, pending: &PendingPrint) -> bool {
@@ -22,6 +23,14 @@ pub(super) fn reading(printer: &PrinterEntry, pending: &PendingPrint) -> bool {
 fn file<'a>(printer: &'a PrinterEntry, pending: &PendingPrint) -> Option<&'a PrinterFile> {
     let files = printer.detail_state.files.value.as_ref()?;
     files.iter().find(|file| file.id == pending.file_id)
+}
+
+/// Compared on every render: the list may be read again while the dialog is open.
+pub(super) fn changed(printer: &PrinterEntry, pending: &PendingPrint) -> bool {
+    pending
+        .printed_at
+        .zip(file(printer, pending))
+        .is_some_and(|(finished, file)| changed_since(file, finished))
 }
 
 fn facts(details: Option<&FileDetails>, size: Option<u64>) -> Vec<(String, String)> {

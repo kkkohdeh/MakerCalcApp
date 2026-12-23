@@ -21,10 +21,11 @@ use crate::history::HistoryHandle;
 use crate::i18n::t;
 use crate::shared::history::{HISTORY_PAGE_SIZE, LocalHistoryPage};
 
-use super::super::MakerCalcGpuiApp;
 use super::super::bay::bay_columns;
 use super::super::format::print_status_label;
 use super::super::icons::SVG_TIME;
+use super::super::{MakerCalcGpuiApp, PrinterEntry};
+use super::reprint::Reprint;
 
 const WIDTH: f32 = 340.;
 const BAY_MINIMUM: f32 = 600.;
@@ -293,14 +294,19 @@ impl MakerCalcGpuiApp {
                 let printer = self
                     .printers
                     .values()
-                    .find(|printer| printer.history_id == record.printer_id)
-                    .map(|printer| printer.name.clone())
-                    .unwrap_or_else(|| t!("history.sidebar.unavailable_printer").into_owned());
+                    .find(|printer| printer.history_id == record.printer_id);
+                let selected = sidebar.selected.as_ref() == Some(&key);
                 SidebarRow::Record(SidebarRecord {
                     page: sidebar.page.clone(),
                     index,
-                    printer,
-                    selected: sidebar.selected.as_ref() == Some(&key),
+                    printer: printer.map_or_else(
+                        || t!("history.sidebar.unavailable_printer").into_owned(),
+                        |printer: &PrinterEntry| printer.name.clone(),
+                    ),
+                    selected,
+                    reprint: printer
+                        .filter(|_| selected)
+                        .and_then(|printer| Reprint::new(printer, record, cx)),
                     on_click: Rc::new(cx.listener(move |app, _: &ClickEvent, _, cx| {
                         let selected = &mut app.history_view.sidebar.selected;
                         *selected = if selected.as_ref() == Some(&key) {
@@ -308,6 +314,10 @@ impl MakerCalcGpuiApp {
                         } else {
                             Some(key.clone())
                         };
+                        app.sync_detail_interest();
+                        if let Some(id) = app.global_history_printer() {
+                            app.read_reprint_files(id);
+                        }
                         cx.notify();
                     })),
                 })
@@ -381,10 +391,11 @@ struct SidebarRecord {
     index: usize,
     printer: String,
     selected: bool,
+    reprint: Option<Reprint>,
     on_click: RowClickHandler,
 }
 
-type RowClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+pub(super) type RowClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 impl Collapsible for SidebarRecord {
     fn is_collapsed(&self) -> bool {
@@ -430,6 +441,7 @@ impl SidebarItem for SidebarRecord {
                         .child(
                             Item::new(("global-history-row", self.index), trigger, heading).bare(),
                         )
+                        .children(self.reprint.map(|reprint| reprint.render(cx)))
                         .child(super::record_facts(record, 1, cx)),
                 );
         }

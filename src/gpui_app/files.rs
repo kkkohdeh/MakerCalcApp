@@ -97,6 +97,16 @@ impl MakerCalcGpuiApp {
         cx: &mut Context<Self>,
     ) {
         self.selected_file = Some(file_id);
+        self.inspect_file(printer_id, file_id, cx);
+        cx.notify();
+    }
+
+    pub(super) fn inspect_file(
+        &mut self,
+        printer_id: LocalPrinterId,
+        file_id: ResourceId,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(printer) = self.printers.get(&printer_id) {
             let result = printer
                 .detail
@@ -111,7 +121,6 @@ impl MakerCalcGpuiApp {
                 );
             }
         }
-        cx.notify();
     }
 }
 
@@ -638,7 +647,7 @@ pub(super) fn files_panel(
             .disabled(disabled_reason.is_some())
             .on_click(cx.listener(move |app, _, _, cx| {
                 if let Some((fid, fname)) = print_target.clone() {
-                    app.request_start_print(printer_id, fid, fname, cx);
+                    app.request_start_print(printer_id, fid, fname, None, cx);
                 }
             }));
         let queueable = active_file.map(|file| file.id).filter(|_| {

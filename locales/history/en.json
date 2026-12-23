@@ -1,5 +1,13 @@
 {
   "history": {
+    "reprint": {
+      "action": "Print again",
+      "searching": "Looking for the file on the printer…",
+      "not_found": "This file is no longer on the printer.",
+      "not_listed": "The file is not in the part of the list the printer reported.",
+      "duplicate": "Several files share this name. Choose the right one in Files.",
+      "unreadable": "The printer’s file list could not be read."
+    },
     "sidebar": {
       "toggle": "History",
       "title": "Print history",

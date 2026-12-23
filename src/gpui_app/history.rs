@@ -29,6 +29,7 @@ use super::format::{format_duration, print_status_label};
 use super::icons::SVG_CHART;
 use super::{MakerCalcGpuiApp, PrinterEntry};
 
+pub(super) mod reprint;
 pub(super) mod sidebar;
 pub(super) mod table;
 
@@ -95,6 +96,11 @@ impl MakerCalcGpuiApp {
                         table.update(cx, |state, _| state.delegate_mut().selected = None)
                     }
                     _ => {}
+                }
+                if matches!(event, TableEvent::SelectRow(_))
+                    && let Some(id) = app.reprint_printer(cx)
+                {
+                    app.read_reprint_files(id);
                 }
                 app.notify_if_visible(cx);
             },
@@ -694,6 +700,9 @@ pub(super) fn history_panel(
                 .p_3()
                 .gap_3()
                 .child(record_heading(record, &printer.name, cx).px_8())
+                .children(
+                    reprint::Reprint::new(printer, record, cx).map(|action| action.render(cx)),
+                )
                 .child(record_facts(record, columns, cx))
                 .child(
                     div().absolute().top_2().right_2().child(

@@ -26,6 +26,9 @@
 !/test/gpui_app/start_print/
 /test/gpui_app/start_print/*
 !/test/gpui_app/start_print/test.rs
+!/test/gpui_app/reprint/
+/test/gpui_app/reprint/*
+!/test/gpui_app/reprint/test.rs
 !/test/integrations/
 /test/integrations/*
 !/test/integrations/moonraker/
