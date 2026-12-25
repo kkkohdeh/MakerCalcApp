@@ -376,6 +376,7 @@ fn job_preview(
                 div()
                     .id(("bay-alert", id.0 as usize))
                     .h(px(16.))
+                    .line_height(px(16.))
                     .min_w_0()
                     .truncate()
                     .text_xs()
