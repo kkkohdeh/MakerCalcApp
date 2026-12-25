@@ -79,8 +79,8 @@ fn thumbnail(printer: &PrinterEntry, cx: &App) -> impl IntoElement {
         .when(printer.thumbnail.is_none(), |frame| {
             frame.child(
                 img(super::super::media::placeholder_image())
-                    .w(px(80.))
-                    .h(px(40.))
+                    .w(px(70.))
+                    .h(px(37.))
                     .object_fit(ObjectFit::Contain),
             )
         })
@@ -91,7 +91,7 @@ fn controls(
     printer: &PrinterEntry,
     in_detail: bool,
     cx: &mut Context<MakerCalcGpuiApp>,
-) -> Div {
+) -> Option<Div> {
     use crate::shared::workspace::PrinterActionKind;
 
     let state = &printer.state;
@@ -101,7 +101,10 @@ fn controls(
             state.telemetry.print_state,
             PrintStatus::Printing | PrintStatus::Paused
         );
-    h_flex()
+    let lights = super::light_buttons(id, printer, cx);
+    // An empty group would still push the panel's status away from the edge.
+    let shown = in_detail || active || !lights.is_empty();
+    let group = h_flex()
         .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
             cx.stop_propagation()
         })
@@ -192,7 +195,8 @@ fn controls(
                 )
             })
         })
-        .children(super::light_buttons(id, printer, cx))
+        .children(lights);
+    shown.then_some(group)
 }
 
 fn elapsed(id: LocalPrinterId, job: &JobTelemetry, cx: &App) -> impl IntoElement {
@@ -272,7 +276,10 @@ fn job_preview(
                         .text_color(cx.theme().muted_foreground)
                         .whitespace_normal()
                         .child(job_description(state)),
-                ),
+                )
+                .when(!in_detail && !current, |column| {
+                    column.child(retained_reading(state, cx))
+                }),
         );
     };
     let name = job
@@ -378,7 +385,10 @@ fn job_preview(
             )
         })
         .child(div().flex_1().min_h_0())
-        .child(timeline);
+        .child(timeline)
+        .when(!in_detail && !current, |column| {
+            column.child(retained_reading(state, cx))
+        });
     if let Some(progress) = running.then_some(job.print_progress_pct).flatten() {
         side = side.child(
             h_flex()
@@ -421,7 +431,7 @@ fn job_preview(
     preview
 }
 
-fn footer(printer: &PrinterEntry, cx: &App) -> Div {
+fn footer(printer: &PrinterEntry, in_detail: bool, cx: &App) -> Div {
     let id = printer.state.id.0 as usize;
     let endpoint = t!(
         "printers.bay.endpoint",
@@ -504,6 +514,10 @@ fn footer(printer: &PrinterEntry, cx: &App) -> Div {
                         .min_w_0()
                         .truncate()
                         .text_right()
+                        .when(
+                            !in_detail && printer.state.connection == LanConnection::Connected,
+                            |status| status.text_color(cx.theme().foreground),
+                        )
                         .child(connection_footer(&printer.state)),
                 ),
         )
@@ -646,8 +660,14 @@ impl MakerCalcGpuiApp {
                     .min_w_0()
                     .gap(px(14.))
                     .items_center()
-                    .child(printer_status(printer, cx))
-                    .child(printer_name)
+                    .map(|header| {
+                        let status = printer_status(printer, in_detail, cx);
+                        if in_detail {
+                            header.child(status).child(printer_name)
+                        } else {
+                            header.child(printer_name).child(status)
+                        }
+                    })
                     .when_some(age, |row, age| {
                         row.child(
                             div()
@@ -658,7 +678,7 @@ impl MakerCalcGpuiApp {
                                 .child(age),
                         )
                     })
-                    .child(controls(id, printer, in_detail, cx)),
+                    .children(controls(id, printer, in_detail, cx)),
             )
             .child(
                 v_flex()
@@ -673,6 +693,6 @@ impl MakerCalcGpuiApp {
                     .child(bay_metrics(printer, in_detail, cx))
                     .children(details),
             )
-            .child(footer(printer, cx))
+            .child(footer(printer, in_detail, cx))
     }
 }

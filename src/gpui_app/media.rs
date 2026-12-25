@@ -52,8 +52,8 @@ pub(super) fn placeholder_image() -> Arc<Image> {
     PLACEHOLDER
         .get_or_init(|| {
             Arc::new(Image::from_bytes(
-                ImageFormat::Png,
-                include_bytes!("../../assets/images/printer-placeholder.png").to_vec(),
+                ImageFormat::Svg,
+                include_bytes!("../../assets/images/printer-placeholder.svg").to_vec(),
             ))
         })
         .clone()

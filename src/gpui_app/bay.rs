@@ -183,7 +183,7 @@ pub(super) fn bay_metrics(
     let progress = job
         .and_then(|job| job.print_current_layer.zip(job.print_total_layers))
         .filter(|(_, total)| *total > 0)
-        .map_or(0., |(current, total)| current as f32 / total as f32);
+        .map(|(current, total)| current as f32 / total as f32);
     let filament_color = telemetry.filament_supplies.as_ref().and_then(|supplies| {
         supplies
             .iter()
@@ -254,7 +254,10 @@ pub(super) fn bay_metrics(
                         .into_owned()
                     };
                     let icon = match index {
-                        2 => web_icons::layers(state.id, progress, cx),
+                        2 if in_detail => {
+                            web_icons::layers(state.id, Some(progress.unwrap_or(0.)), cx)
+                        }
+                        2 => web_icons::layers(state.id, progress.filter(|_| is_current), cx),
                         4 => web_icons::fan(
                             state.id,
                             telemetry.primary_fan_power_pct().unwrap_or(0.),
@@ -269,13 +272,24 @@ pub(super) fn bay_metrics(
                                 _ => web_icons::FILAMENT,
                             })
                             .size(px(14.))
-                            .text_color(if index == 5 {
+                            .text_color(if in_detail && index == 5 {
                                 filament_color.unwrap_or(cx.theme().muted_foreground)
                             } else {
                                 cx.theme().muted_foreground
                             })
                             .into_any_element(),
                     };
+                    if !in_detail {
+                        return bay_metric(
+                            index,
+                            icon,
+                            value,
+                            target,
+                            description,
+                            filament_color,
+                            cx,
+                        );
+                    }
                     h_flex()
                         .min_w_0()
                         .max_w(px(142.))
@@ -297,8 +311,8 @@ pub(super) fn bay_metrics(
                                 .test_support()
                                 .min_w_0()
                                 .max_w(px(124.))
-                                .when(in_detail, |metric| metric.items_center().h(px(22.)))
-                                .when(!in_detail, |metric| metric.items_baseline())
+                                .items_center()
+                                .h(px(22.))
                                 .truncate()
                                 .when(!editable, |metric| metric.child(div().child(value)))
                                 .children(editor)
@@ -323,33 +337,142 @@ pub(super) fn bay_metrics(
                 }),
         );
 
-    if !is_current {
-        let status_text = retained_reading_label(
-            state,
-            std::time::Instant::now(),
-            rust_i18n::locale().as_ref(),
-        );
+    if in_detail && !is_current {
         v_flex()
             .flex_none()
             .w_full()
             .min_w_0()
             .items_center()
             .gap_1()
-            .child(
-                div()
-                    .id(("bay-reading-label", state.id.0 as usize))
-                    .aria_label(status_text.clone())
-                    .test_support()
-                    .text_xs()
-                    .line_height(px(16.))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(status_text),
-            )
+            .child(retained_reading(state, cx))
             .child(metrics)
             .into_any_element()
     } else {
         metrics.into_any_element()
     }
+}
+
+/// Panel column: a named icon with its reading below. The reading takes no part in the column's
+/// width, so the six columns keep the same axes in every card.
+fn bay_metric(
+    index: usize,
+    icon: AnyElement,
+    value: String,
+    target: Option<String>,
+    description: String,
+    filament_color: Option<Hsla>,
+    cx: &App,
+) -> AnyElement {
+    let filament = index == 5;
+    let name = match index {
+        0 => t!("printers.overview.nozzle"),
+        1 => t!("printers.overview.bed"),
+        2 => t!("printers.overview.layer"),
+        3 => t!("printers.overview.speed"),
+        4 => t!("printers.overview.fan"),
+        _ => t!("files.details.slicing.filament"),
+    };
+    // Grams lead and meters follow in the small size: together they fit beside a fan at 100%.
+    let (value, detail) = match value.split_once(" · ") {
+        Some((grams, meters)) => (grams.to_owned(), Some(meters.to_owned())),
+        None => (value, target),
+    };
+    div()
+        .relative()
+        .h(px(36.))
+        .map(|column| {
+            if filament {
+                column.flex_none()
+            } else {
+                column.flex_1()
+            }
+        })
+        .child(
+            h_flex()
+                .gap(px(4.))
+                .text_xs()
+                .font_normal()
+                .line_height(px(16.))
+                .text_color(cx.theme().muted_foreground)
+                .child(
+                    div()
+                        .id(("bay-metric-icon", index))
+                        .test_support()
+                        .size(px(14.))
+                        .flex_none()
+                        // The nozzle is drawn high in its box.
+                        .when(index == 0, |icon| icon.relative().top(px(1.5)))
+                        .child(icon),
+                )
+                .child(name),
+        )
+        .child(
+            h_flex()
+                .id(("bay-metric", index))
+                .aria_label(description.clone())
+                .test_support()
+                .absolute()
+                .top(px(18.))
+                .pl(px(18.))
+                .gap(px(3.))
+                .whitespace_nowrap()
+                .when(value == "—", |reading| {
+                    reading.text_color(cx.theme().muted_foreground)
+                })
+                .when(filament, |reading| {
+                    reading
+                        .right_0()
+                        .min_w_full()
+                        .max_w(px(101.))
+                        .app_tooltip(move |window, cx| {
+                            Tooltip::new(description.clone()).build(window, cx)
+                        })
+                })
+                .when_some(filament_color.filter(|_| filament), |reading, color| {
+                    reading.child(
+                        div()
+                            .absolute()
+                            .left(px(1.))
+                            .top(px(3.))
+                            .size(px(12.))
+                            .rounded_full()
+                            .border_1()
+                            // Keeps a filament of the card's own color visible.
+                            .border_color(cx.theme().muted_foreground)
+                            .bg(color),
+                    )
+                })
+                .child(div().flex_none().child(value))
+                .when_some(detail, |reading, detail| {
+                    reading.child(
+                        div()
+                            .id(("bay-metric-target", index))
+                            .test_support()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(11.5))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(detail),
+                    )
+                }),
+        )
+        .into_any_element()
+}
+
+fn retained_reading(state: &PrinterState, cx: &App) -> impl IntoElement {
+    let status_text = retained_reading_label(
+        state,
+        std::time::Instant::now(),
+        rust_i18n::locale().as_ref(),
+    );
+    div()
+        .id(("bay-reading-label", state.id.0 as usize))
+        .aria_label(status_text.clone())
+        .test_support()
+        .text_xs()
+        .line_height(px(16.))
+        .text_color(cx.theme().muted_foreground)
+        .child(status_text)
 }
 
 pub(super) fn retained_reading_label(
@@ -547,10 +670,11 @@ fn thumbnail_status_color(color: Option<u32>, cx: &App) -> Hsla {
     readable
 }
 
-pub(super) fn printer_status(printer: &PrinterEntry, cx: &App) -> AnyElement {
+pub(super) fn printer_status(printer: &PrinterEntry, in_detail: bool, cx: &App) -> AnyElement {
     let id = printer.state.id.0 as usize;
     let (label, color) = connection_label(&printer.state, cx);
-    if printer.state.connection == LanConnection::Connected
+    if in_detail
+        && printer.state.connection == LanConnection::Connected
         && printer.state.telemetry.print_state == PrintStatus::Printing
     {
         div()
@@ -563,7 +687,26 @@ pub(super) fn printer_status(printer: &PrinterEntry, cx: &App) -> AnyElement {
             .child(label)
             .into_any_element()
     } else {
-        let color = if printer.state.connection == LanConnection::Connected
+        let hollow = !in_detail && printer.state.connection == LanConnection::Disconnected;
+        let color = if !in_detail {
+            // Among many printers a color means one thing: red fails, gray is off.
+            match (
+                printer.state.connection,
+                printer.state.telemetry.print_state,
+            ) {
+                (LanConnection::Disconnected, _) => cx.theme().muted_foreground,
+                (LanConnection::Connected, PrintStatus::Idle) => cx.theme().foreground,
+                (LanConnection::Connected, PrintStatus::Completed) => {
+                    // The dark theme's green is blue, which here means printing.
+                    if cx.theme().is_dark() {
+                        rgb(0x4ade80).into()
+                    } else {
+                        cx.theme().green
+                    }
+                }
+                _ => color,
+            }
+        } else if printer.state.connection == LanConnection::Connected
             && printer.state.telemetry.print_state == PrintStatus::Paused
         {
             thumbnail_status_color(thumbnail_color(printer), cx)
@@ -579,7 +722,14 @@ pub(super) fn printer_status(printer: &PrinterEntry, cx: &App) -> AnyElement {
                     .test_support()
                     .size(rems(0.375))
                     .rounded_full()
-                    .bg(color),
+                    .map(|dot| {
+                        if hollow {
+                            // An outline reads smaller than a filled dot.
+                            dot.size(px(7.)).border_1().border_color(color)
+                        } else {
+                            dot.bg(color)
+                        }
+                    }),
             )
             .child(
                 div()
@@ -772,17 +922,17 @@ impl MakerCalcGpuiApp {
                 .ghost()
                 .bg(cx.theme().background)
                 .hover(|style| style.bg(cx.theme().group_box))
-                .text_color(cx.theme().muted_foreground)
+                .text_color(cx.theme().foreground)
                 .h(px(220.))
                 .w_full()
                 .rounded(px(card::RADIUS))
                 .border_1()
                 .border_dashed()
-                .border_color(if cx.theme().is_dark() {
-                    cx.theme().border
+                .border_color(rgb(if cx.theme().is_dark() {
+                    0x5c5c5c
                 } else {
-                    rgb(0xa3a3a3).into()
-                })
+                    0x8a8a8a
+                }))
                 .child(
                     v_flex()
                         .items_center()

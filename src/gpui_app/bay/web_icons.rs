@@ -9,8 +9,11 @@ use gpui_kit::{
 };
 use std::time::Duration;
 
-pub(super) fn layers(id: LocalPrinterId, progress: f32, cx: &App) -> AnyElement {
-    let lit = ((progress.clamp(0., 1.) * 4.).ceil() as usize).clamp(1, 4);
+/// Without a reading every bar is lit and nothing moves.
+pub(super) fn layers(id: LocalPrinterId, progress: Option<f32>, cx: &App) -> AnyElement {
+    let lit = progress.map_or(4, |progress| {
+        ((progress.clamp(0., 1.) * 4.).ceil() as usize).clamp(1, 4)
+    });
     div()
         .relative()
         .size(px(14.))
@@ -27,7 +30,7 @@ pub(super) fn layers(id: LocalPrinterId, progress: f32, cx: &App) -> AnyElement 
                 .rounded_full()
                 .bg(cx.theme().muted_foreground)
                 .opacity(if index < lit { 1. } else { 0.28 });
-            if index + 1 == lit {
+            if progress.is_some() && index + 1 == lit {
                 bar.with_animation(
                     ("bay-layer-pulse", id.0 as usize),
                     Animation::new(Duration::from_millis(1600))
