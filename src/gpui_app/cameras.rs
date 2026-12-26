@@ -94,13 +94,16 @@ impl MakerCalcGpuiApp {
         }
     }
 
-    pub(super) fn render_cameras_toggle(&self, cx: &Context<Self>) -> Button {
+    pub(super) fn render_cameras_toggle(&self, named: bool, cx: &Context<Self>) -> Button {
+        let label = t!("printers.camera.title");
         Button::new("cameras-toggle")
             .small()
             .ghost()
             .toggled(self.cameras_open)
             .icon(Icon::default().data(SVG_CAMERA))
-            .label(t!("printers.camera.title"))
+            .accessibility_label(label.clone())
+            .when(!named, |button| button.tooltip(label.clone()))
+            .when(named, |button| button.label(label))
             .on_click(cx.listener(|app, _, _, cx| {
                 app.cameras_open = !app.cameras_open;
                 app.sync_detail_interest();

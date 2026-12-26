@@ -105,13 +105,19 @@ impl MakerCalcGpuiApp {
         .detach();
     }
 
-    pub(in crate::gpui_app) fn render_history_toggle(&self, cx: &Context<Self>) -> Button {
+    pub(in crate::gpui_app) fn render_history_toggle(
+        &self,
+        named: bool,
+        cx: &Context<Self>,
+    ) -> Button {
+        let label = t!("history.sidebar.toggle");
         Button::new("global-history-toggle")
             .small()
             .ghost()
             .toggled(self.history_view.sidebar.open)
             .icon(Icon::default().data(SVG_TIME))
-            .label(t!("history.sidebar.toggle"))
+            .accessibility_label(label.clone())
+            .when(named, |button| button.label(label))
             .tooltip(t!("history.sidebar.title"))
             .on_click(cx.listener(|app, _, _, cx| app.toggle_global_history(cx)))
     }

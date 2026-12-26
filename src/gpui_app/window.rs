@@ -83,14 +83,18 @@ impl MakerCalcGpuiApp {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let compact = f32::from(window.viewport_size().width) < 900.;
+        let width = f32::from(window.viewport_size().width);
+        let compact = width < 900.;
         if let Some((id, printer)) = self
             .selected
             .and_then(|id| self.printers.get(&id).map(|printer| (id, printer)))
         {
             Self::render_detail_title_bar(id, printer, &update_status, compact, cx)
         } else {
-            self.render_bay_title_bar(&update_status, compact, cx)
+            use crate::updater::UpdateStatus::{Downloading, ReadyToRestart};
+            // Any tighter and the names push the window controls out of the window.
+            let named = width >= 680. && !matches!(update_status, Downloading | ReadyToRestart(_));
+            self.render_bay_title_bar(&update_status, compact, named, cx)
         }
     }
 
@@ -98,6 +102,7 @@ impl MakerCalcGpuiApp {
         &self,
         update_status: &crate::updater::UpdateStatus,
         compact: bool,
+        named: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let left_padding = if cfg!(target_os = "macos") {
@@ -225,9 +230,9 @@ impl MakerCalcGpuiApp {
                                     .items_center()
                                     .flex_none()
                                     .gap_2()
-                                    .child(self.render_history_toggle(cx))
+                                    .child(self.render_history_toggle(named, cx))
                                     .child(divider())
-                                    .child(self.render_cameras_toggle(cx))
+                                    .child(self.render_cameras_toggle(named, cx))
                                     .child(divider())
                                     .child(Self::render_settings_button("settings", cx))
                                     .child(divider())
