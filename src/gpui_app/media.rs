@@ -7,9 +7,9 @@ use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Image, ImageFormat, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img,
-    px, rems,
+    AnyElement, App, ClickEvent, Image, ImageFormat, InteractiveElement as _, IntoElement,
+    ObjectFit, ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    div, img, px, rems,
 };
 
 use crate::shared::workspace::{CameraRequest, ReadStatus, ResourceId};
@@ -262,6 +262,11 @@ pub(super) fn render_brand_logo(cx: &App) -> AnyElement {
         .test_support()
         .flex_none()
         .items_center()
+        .on_click(|event, _, cx| {
+            if matches!(event, ClickEvent::Mouse(_) | ClickEvent::Touch(_)) {
+                cx.open_url("https://makercalc.app/");
+            }
+        })
         .child(
             Icon::default()
                 .data(SVG_BRAND_WORDMARK)

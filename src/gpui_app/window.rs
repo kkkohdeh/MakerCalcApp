@@ -281,15 +281,7 @@ impl MakerCalcGpuiApp {
                 h_flex()
                     .items_center()
                     .gap_3()
-                    .child(
-                        Button::new("brand-logo-detail")
-                            .ghost()
-                            .h_8()
-                            .px_0()
-                            .accessibility_label(t!("common.actions.bay").into_owned())
-                            .child(render_brand_logo(cx))
-                            .on_click(cx.listener(|app, _, _, cx| app.close_detail(cx))),
-                    )
+                    .child(render_brand_logo(cx))
                     .child(div().h(px(16.)).w(px(1.)).bg(cx.theme().border))
                     .child(
                         Link::new("back-to-bay")
