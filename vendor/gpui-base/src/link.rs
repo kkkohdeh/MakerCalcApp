@@ -8,7 +8,7 @@ use gpui::{
 };
 use smallvec::SmallVec;
 
-use crate::{StateStyle, StyledExt as _};
+use crate::{StateStyle, StyledExt as _, TestSupportExt as _};
 
 type ActivationHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type OpenHandler = Rc<dyn Fn(&str, &ClickEvent, &mut Window, &mut App)>;
@@ -171,6 +171,7 @@ impl RenderOnce for Link {
         let activates = on_activate.is_some() || href.is_some() && open_with.is_some();
 
         self.base
+            .test_support()
             .role(Role::Link)
             .when_some(self.accessibility_label, |this, label| {
                 this.aria_label(label)
