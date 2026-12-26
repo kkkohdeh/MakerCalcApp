@@ -439,16 +439,21 @@ impl SidebarItem for SidebarRecord {
                 .border_color(cx.theme().border)
                 .child(
                     super::record_card(cx)
-                        .id(("global-history-content", self.index))
-                        .test_support()
-                        .role(Role::Region)
-                        .aria_label(label)
                         .w_full()
                         .child(
                             Item::new(("global-history-row", self.index), trigger, heading).bare(),
                         )
-                        .children(self.reprint.map(|reprint| reprint.render(cx)))
-                        .child(super::record_facts(record, 1, cx)),
+                        // Not around the trigger: a new id above it would drop its focus.
+                        .child(
+                            v_flex()
+                                .id(("global-history-content", self.index))
+                                .test_support()
+                                .role(Role::Region)
+                                .aria_label(label)
+                                .gap_4()
+                                .children(self.reprint.map(|reprint| reprint.render(cx)))
+                                .child(super::record_facts(record, 1, cx)),
+                        ),
                 );
         }
         let content = item::content()
