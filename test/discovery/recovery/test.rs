@@ -37,6 +37,46 @@ fn shared_ethernet_and_wifi_follow_current_interface_and_prefix() {
 }
 
 #[test]
+fn permanent_windows_neighbor_can_be_learned_and_found_after_an_ip_change() {
+    use windows_sys::Win32::{NetworkManagement::IpHelper::MIB_IPNET_ROW2, Networking::WinSock::*};
+
+    let old = Ipv4Addr::new(192, 168, 137, 14);
+    let new = Ipv4Addr::new(192, 168, 137, 27);
+    let row = |ip: Ipv4Addr| {
+        let mut row = MIB_IPNET_ROW2 {
+            Address: SOCKADDR_INET {
+                Ipv4: SOCKADDR_IN {
+                    sin_family: AF_INET,
+                    sin_addr: IN_ADDR {
+                        S_un: IN_ADDR_0 {
+                            S_addr: u32::from_ne_bytes(ip.octets()),
+                        },
+                    },
+                    ..Default::default()
+                },
+            },
+            InterfaceIndex: 42,
+            PhysicalAddressLength: 6,
+            State: NlnsPermanent,
+            ..Default::default()
+        };
+        row.PhysicalAddress[..6].copy_from_slice(&MAC);
+        row
+    };
+    let mut network = Network {
+        interfaces: vec![nic(1, "192.168.1.2", 24), nic(42, "192.168.137.1", 24)],
+        neighbors: vec![native::ipv4_neighbor(&row(old)).unwrap()],
+    };
+    let fingerprint = network.current(old).unwrap();
+    let mut old_row = row(old);
+    old_row.State = NlnsUnreachable;
+    assert!(native::ipv4_neighbor(&old_row).is_none());
+    network.neighbors = vec![native::ipv4_neighbor(&row(new)).unwrap()];
+    assert_eq!(network.current(new), Some(fingerprint));
+    assert_eq!(network.candidate(old, fingerprint), Ok(new));
+}
+
+#[test]
 fn refuses_ambiguous_routes_stale_learning_and_wrong_interfaces() {
     let ip = "192.168.1.33".parse().unwrap();
     let old = "192.168.1.10".parse().unwrap();

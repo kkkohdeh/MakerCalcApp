@@ -122,28 +122,31 @@ pub(super) fn neighbors() -> Result<Vec<recovery::Neighbor>, String> {
             std::ptr::addr_of!((*table).Table).cast::<MIB_IPNET_ROW2>(),
             count,
         );
-        let peers = rows
-            .iter()
-            .filter_map(|row| {
-                if row.PhysicalAddressLength != 6
-                    || row.Anonymous.Flags & 3 != 0
-                    || ![NlnsReachable, NlnsStale, NlnsDelay, NlnsProbe].contains(&row.State)
-                {
-                    return None;
-                }
-                let ip = Ipv4Addr::from(row.Address.Ipv4.sin_addr.S_un.S_addr.to_ne_bytes());
-                recovery::Neighbor::new(
-                    ip,
-                    row.InterfaceIndex,
-                    row.PhysicalAddress[..6].try_into().ok()?,
-                    row.State == NlnsReachable,
-                )
-            })
-            .collect();
+        let peers = rows.iter().filter_map(ipv4_neighbor).collect();
         FreeMibTable(table.cast());
         peers
     };
     Ok(entries)
+}
+
+pub(super) fn ipv4_neighbor(row: &MIB_IPNET_ROW2) -> Option<recovery::Neighbor> {
+    // Windows Internet Connection Sharing can record a directly connected peer as permanent.
+    let usable = [NlnsReachable, NlnsPermanent].contains(&row.State);
+    // SAFETY: Flags and si_family are initialized by the IPv4 neighbor table API.
+    if row.PhysicalAddressLength != 6
+        || unsafe { row.Anonymous.Flags & 3 != 0 || row.Address.si_family != AF_INET }
+        || (!usable && ![NlnsStale, NlnsDelay, NlnsProbe].contains(&row.State))
+    {
+        return None;
+    }
+    // SAFETY: The address family was checked above and S_addr holds the IPv4 address bytes.
+    let ip = Ipv4Addr::from(unsafe { row.Address.Ipv4.sin_addr.S_un.S_addr }.to_ne_bytes());
+    recovery::Neighbor::new(
+        ip,
+        row.InterfaceIndex,
+        row.PhysicalAddress[..6].try_into().ok()?,
+        usable,
+    )
 }
 
 pub(super) fn multicast_interface(
