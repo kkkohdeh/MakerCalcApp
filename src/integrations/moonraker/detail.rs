@@ -542,12 +542,10 @@ impl DetailCache {
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "La interfaz de contrato local se ejerce desde las pruebas incluidas, no desde el binario release."
-        )
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "Extended tests check the last event time in the detail cache"
     )]
     pub(crate) fn eventtime(&self) -> Option<f64> {
         self.eventtime

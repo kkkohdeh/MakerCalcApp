@@ -30,8 +30,13 @@ pub(crate) struct HistoryHandle {
     pub(crate) changed: watch::Receiver<u64>,
     pub(crate) closed_changed: watch::Receiver<u64>,
     #[cfg(test)]
+    #[allow(dead_code, reason = "Extended history tests count closed-job queries")]
     pub(crate) closed_queries: Arc<std::sync::atomic::AtomicU64>,
     #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "Extended history tests count decoded closed records"
+    )]
     pub(crate) closed_decodes: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) error: watch::Receiver<Option<String>>,
     error_sender: watch::Sender<Option<String>>,

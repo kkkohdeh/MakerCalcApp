@@ -745,7 +745,8 @@ fn normalize_history_totals(
     }))
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
+#[allow(dead_code, reason = "Extended tests exercise thumbnail decoding")]
 pub(crate) fn decode_thumbnail_image(bytes: &[u8]) -> Option<Bytes> {
     crate::shared::thumbnail::normalize_thumbnail_png(bytes)
 }

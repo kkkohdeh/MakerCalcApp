@@ -62,10 +62,15 @@ pub(crate) struct ThumbnailResourceKey {
 pub(crate) struct NormalizedThumbnail {
     pub(crate) key: ThumbnailResourceKey,
     pub(crate) png_bytes: Bytes,
-    // Populated by integrations and asserted in producer tests before UI/cloud read dimensions.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(
+        dead_code,
+        reason = "Extended thumbnail producer tests check normalized dimensions"
+    )]
     pub(crate) width: u32,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(
+        dead_code,
+        reason = "Extended thumbnail producer tests check normalized dimensions"
+    )]
     pub(crate) height: u32,
 }
 

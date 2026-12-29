@@ -316,6 +316,10 @@ impl std::error::Error for TelemetryValidationError {}
 impl PrinterTelemetry {
     /// Validates all 21 concepts against domain constraints.
     #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "Extended telemetry fixtures validate the complete snapshot"
+    )]
     pub(crate) fn validate(&self) -> Result<(), TelemetryValidationError> {
         if self.lights.len() > MAX_LIGHTS {
             return Err(TelemetryValidationError::InvalidLights);
@@ -412,11 +416,16 @@ impl PrinterTelemetry {
     }
 
     #[cfg(test)]
+    #[allow(dead_code, reason = "Extended telemetry fixtures check fan mapping")]
     pub(crate) fn primary_fan_rpm(&self) -> Option<f64> {
         self.primary_fan().and_then(|f| f.rpm)
     }
 
     #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "Extended telemetry fixtures check filament sensor mapping"
+    )]
     pub(crate) fn any_filament_present(&self) -> Option<bool> {
         let mut any_reported = false;
         for sensor in &self.filament_sensors {

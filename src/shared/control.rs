@@ -61,13 +61,6 @@ pub(crate) enum MachineActionKind {
 
 /// Explicit local actions; resource IDs must belong to the current connection epoch.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "Some actions intentionally have no UI or remote caller yet"
-    )
-)]
 pub(crate) enum MachineAction {
     DisableMotors,
     HomeAxes {
@@ -115,6 +108,7 @@ pub(crate) enum MachineAction {
     SetDeviceName {
         name: String,
     },
+    #[allow(dead_code, reason = "Reserved control with no UI or remote caller")]
     SetDeviceProfileName {
         name: String,
     },
@@ -159,6 +153,7 @@ pub(crate) enum MachineAction {
         file_id: ResourceId,
     },
     /// Rename within the existing directory; no paths or overwrite intent.
+    #[allow(dead_code, reason = "Reserved control with no UI or remote caller")]
     RenameFile {
         file_id: ResourceId,
         name: String,

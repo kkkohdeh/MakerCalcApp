@@ -401,6 +401,10 @@ impl PrinterState {
     }
 
     #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "Extended telemetry fixtures check the serialized envelope"
+    )]
     pub(crate) fn telemetry_envelope(
         &self,
         session_generation: u64,

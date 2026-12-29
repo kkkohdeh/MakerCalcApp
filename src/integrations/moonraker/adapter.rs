@@ -1315,6 +1315,10 @@ pub(crate) async fn fetch_thumbnail(
 }
 
 #[cfg(test)]
+#[allow(
+    dead_code,
+    reason = "Entry point for extended Moonraker session fixtures"
+)]
 pub(crate) async fn run_adapter(
     config: DriverConfig,
     state: watch::Sender<PrinterState>,

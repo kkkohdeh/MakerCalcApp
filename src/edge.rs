@@ -54,7 +54,10 @@ pub(crate) enum EdgeAction {
         draft: PrinterDraft,
         recovered_session: Option<u64>,
     },
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(
+        dead_code,
+        reason = "Extended tests exercise metadata updates without restarting the driver"
+    )]
     UpdatePrinterMetadata {
         id: LocalPrinterId,
         name: String,
