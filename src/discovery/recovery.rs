@@ -4,6 +4,7 @@ use crate::i18n::t;
 use crate::state::{LocalPrinterId, PrinterState};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -34,7 +35,7 @@ impl LanPeer {
             return Ok(());
         };
         let ip = literal(host).ok_or_else(changed)?;
-        verify(ip, port, expected).await
+        verify(ip, port, expected, None).await
     }
 }
 
@@ -48,11 +49,23 @@ pub(super) struct Neighbor {
     ip: Ipv4Addr,
     index: u32,
     fingerprint: Fingerprint,
-    reachable: bool,
+    state: NeighborState,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum NeighborState {
+    Stale,
+    Reachable,
+    Permanent,
 }
 
 impl Neighbor {
-    pub(super) fn new(ip: Ipv4Addr, index: u32, mac: [u8; 6], reachable: bool) -> Option<Self> {
+    pub(super) fn new(
+        ip: Ipv4Addr,
+        index: u32,
+        mac: [u8; 6],
+        state: NeighborState,
+    ) -> Option<Self> {
         if mac == [0; 6] || mac[0] & 1 != 0 || !is_lan_ip(ip.into()) {
             return None;
         }
@@ -60,8 +73,12 @@ impl Neighbor {
             ip,
             index,
             fingerprint: Sha256::digest(mac).into(),
-            reachable,
+            state,
         })
+    }
+
+    fn usable(&self) -> bool {
+        self.state != NeighborState::Stale
     }
 }
 
@@ -112,7 +129,7 @@ impl Network {
             .iter()
             .filter(|n| n.ip == ip && n.index == index);
         let peer = records.next()?;
-        (peer.reachable && records.next().is_none()).then_some(peer.fingerprint)
+        (peer.usable() && records.next().is_none()).then_some(peer.fingerprint)
     }
 
     fn announcement_interface(
@@ -123,7 +140,7 @@ impl Network {
         if self
             .neighbors
             .iter()
-            .any(|n| n.fingerprint == expected && (n.ip != old || n.reachable))
+            .any(|n| n.fingerprint == expected && (n.ip != old || n.usable()))
         {
             return None;
         }
@@ -132,20 +149,55 @@ impl Network {
     }
 
     fn candidate(&self, old: Ipv4Addr, expected: Fingerprint) -> Result<Ipv4Addr, String> {
-        let mut matches = self
+        let mut previous = None;
+        let mut next = None;
+        for neighbor in self
             .neighbors
             .iter()
-            .filter(|n| n.fingerprint == expected && (n.ip != old || n.reachable));
-        let first = matches
-            .next()
-            .ok_or_else(|| t!("printers.recovery.missing").into_owned())?;
-        if matches.next().is_some() || self.route(first.ip).map(|r| r.0) != Some(first.index) {
-            return Err(t!("printers.recovery.ambiguous").into_owned());
+            .filter(|n| n.fingerprint == expected && (n.ip != old || n.usable()))
+        {
+            let entry = if neighbor.ip == old {
+                &mut previous
+            } else {
+                &mut next
+            };
+            if entry.replace(neighbor).is_some() {
+                return Err(ambiguous());
+            }
         }
-        if first.ip == old {
+        let candidate = next
+            .or(previous)
+            .ok_or_else(|| t!("printers.recovery.missing").into_owned())?;
+        let route = self
+            .route(candidate.ip)
+            .filter(|r| r.0 == candidate.index)
+            .ok_or_else(ambiguous)?;
+        if candidate.ip == old {
             return Err(t!("printers.recovery.unchanged").into_owned());
         }
-        Ok(first.ip)
+        if let Some(previous) = previous
+            && (previous.state != NeighborState::Permanent
+                || previous.index != route.0
+                || self.route(old) != Some(route))
+        {
+            return Err(ambiguous());
+        }
+        Ok(candidate.ip)
+    }
+
+    fn permanent_on_route(
+        &self,
+        ip: Ipv4Addr,
+        expected: Fingerprint,
+        route: (u32, IpAddr),
+    ) -> bool {
+        self.route(ip) == Some(route)
+            && self.neighbors.iter().any(|neighbor| {
+                neighbor.ip == ip
+                    && neighbor.index == route.0
+                    && neighbor.fingerprint == expected
+                    && neighbor.state == NeighborState::Permanent
+            })
     }
 }
 
@@ -188,29 +240,67 @@ fn changed() -> String {
     t!("printers.recovery.changed").into_owned()
 }
 
-async fn verify(ip: Ipv4Addr, port: u16, expected: Fingerprint) -> Result<(), String> {
+fn ambiguous() -> String {
+    t!("printers.recovery.ambiguous").into_owned()
+}
+
+async fn connect(ip: Ipv4Addr, port: u16, source: IpAddr) -> io::Result<tokio::net::TcpStream> {
+    // A TCP handshake refreshes the neighbor entry without submitting credentials.
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    socket.bind(SocketAddr::new(source, 0))?;
+    tokio::time::timeout(
+        Duration::from_millis(1500),
+        socket.connect(SocketAddr::new(ip.into(), port)),
+    )
+    .await?
+}
+
+async fn verify(
+    ip: Ipv4Addr,
+    port: u16,
+    expected: Fingerprint,
+    previous: Option<Ipv4Addr>,
+) -> Result<(), String> {
     let network = Network::read().await?;
     let route = network.route(ip).ok_or_else(changed)?;
     if network.current(ip).is_some_and(|found| found != expected) {
         return Err(changed());
     }
-    // A TCP handshake refreshes the neighbor entry without submitting credentials.
-    let socket = tokio::net::TcpSocket::new_v4().map_err(|_| changed())?;
-    socket
-        .bind(SocketAddr::new(route.1, 0))
-        .map_err(|_| changed())?;
-    let _stream = tokio::time::timeout(
-        Duration::from_millis(1500),
-        socket.connect(SocketAddr::new(ip.into(), port)),
-    )
-    .await
-    .map_err(|_| changed())?
-    .map_err(|_| changed())?;
+    let old_to_probe = previous.filter(|&old| network.permanent_on_route(old, expected, route));
+    let connect_new = async { connect(ip, port, route.1).await.map_err(|_| changed()) };
+    let _stream = if let Some(old) = old_to_probe {
+        let (_, stream) =
+            tokio::try_join!(check_previous_address(old, port, route.1), connect_new)?;
+        stream
+    } else {
+        connect_new.await?
+    };
     let fresh = Network::read().await?;
     if fresh.route(ip) != Some(route) || fresh.current(ip) != Some(expected) {
         return Err(changed());
     }
+    if let Some(old) = previous
+        && (fresh.candidate(old, expected)? != ip
+            || (old_to_probe.is_none() && fresh.permanent_on_route(old, expected, route)))
+    {
+        return Err(ambiguous());
+    }
     Ok(())
+}
+
+async fn check_previous_address(ip: Ipv4Addr, port: u16, source: IpAddr) -> Result<(), String> {
+    // A permanent row can outlive its address when Windows shares a connection.
+    match connect(ip, port, source).await {
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::HostUnreachable
+            ) =>
+        {
+            Ok(())
+        }
+        _ => Err(ambiguous()),
+    }
 }
 
 async fn locate(old: Ipv4Addr, port: u16, peer: Fingerprint) -> Result<Ipv4Addr, String> {
@@ -223,7 +313,7 @@ async fn locate(old: Ipv4Addr, port: u16, peer: Fingerprint) -> Result<Ipv4Addr,
         network = Network::read().await?;
     }
     let ip = network.candidate(old, peer)?;
-    verify(ip, port, peer).await?;
+    verify(ip, port, peer, Some(old)).await?;
     Ok(ip)
 }
 
@@ -244,11 +334,7 @@ pub(crate) async fn confirm(
         && draft.tls == connection.tls
         && draft.port == connection.port
         && new != old
-        && verify(new, draft.port, peer).await.is_ok()
-        && Network::read()
-            .await
-            .and_then(|network| network.candidate(old, peer))
-            == Ok(new)
+        && verify(new, draft.port, peer, Some(old)).await.is_ok()
 }
 
 impl super::DiscoveryHandle {

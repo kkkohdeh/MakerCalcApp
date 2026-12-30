@@ -12,7 +12,12 @@ fn nic(index: u32, address: &str, prefix: u8) -> NetworkInterface {
 }
 
 fn peer(address: &str, index: u32, reachable: bool) -> Neighbor {
-    Neighbor::new(address.parse().unwrap(), index, MAC, reachable).unwrap()
+    let state = if reachable {
+        NeighborState::Reachable
+    } else {
+        NeighborState::Stale
+    };
+    Neighbor::new(address.parse().unwrap(), index, MAC, state).unwrap()
 }
 
 #[test]
@@ -74,6 +79,31 @@ fn permanent_windows_neighbor_can_be_learned_and_found_after_an_ip_change() {
     network.neighbors = vec![native::ipv4_neighbor(&row(new)).unwrap()];
     assert_eq!(network.current(new), Some(fingerprint));
     assert_eq!(network.candidate(old, fingerprint), Ok(new));
+
+    network
+        .neighbors
+        .push(native::ipv4_neighbor(&row(old)).unwrap());
+    assert_eq!(network.candidate(old, fingerprint), Ok(new));
+    let source = "192.168.137.1".parse().unwrap();
+    assert!(network.permanent_on_route(old, fingerprint, (42, source)));
+    assert!(!network.permanent_on_route(old, fingerprint, (7, source)));
+
+    network
+        .neighbors
+        .push(native::ipv4_neighbor(&row(Ipv4Addr::new(192, 168, 137, 30))).unwrap());
+    assert!(network.candidate(old, fingerprint).is_err());
+}
+
+#[tokio::test]
+async fn keeps_ambiguity_when_the_previous_address_accepts_connections() {
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    assert_eq!(
+        check_previous_address(Ipv4Addr::LOCALHOST, port, Ipv4Addr::LOCALHOST.into()).await,
+        Err(ambiguous())
+    );
 }
 
 #[test]
@@ -86,7 +116,7 @@ fn refuses_ambiguous_routes_stale_learning_and_wrong_interfaces() {
     };
     let fingerprint = network.neighbors[0].fingerprint;
     assert_eq!(network.current(ip), None);
-    network.neighbors[0].reachable = true;
+    network.neighbors[0].state = NeighborState::Reachable;
     assert!(network.candidate(ip, fingerprint).is_err());
     assert!(network.candidate(old, [4; 32]).is_err());
     network.neighbors.push(peer("192.168.1.10", 1, true));
@@ -112,7 +142,7 @@ fn ignores_invalid_endpoints_and_non_unicast_peers() {
     }
     let ip = "10.1.1.4".parse().unwrap();
     for mac in [[0; 6], [255; 6], [1, 0, 0, 0, 0, 1]] {
-        assert!(Neighbor::new(ip, 1, mac, true).is_none());
+        assert!(Neighbor::new(ip, 1, mac, NeighborState::Reachable).is_none());
     }
     let network = Network {
         interfaces: vec![nic(7, "10.1.1.1", 24)],
@@ -156,7 +186,7 @@ fn reassigned_old_ip_never_identifies_a_different_device_as_the_saved_printer() 
     let expected = peer("192.168.137.3", 1, true).fingerprint;
     let mut network = Network {
         interfaces: vec![nic(1, "192.168.137.1", 24)],
-        neighbors: vec![Neighbor::new(old, 1, [4; 6], true).unwrap()],
+        neighbors: vec![Neighbor::new(old, 1, [4; 6], NeighborState::Reachable).unwrap()],
     };
     assert_ne!(network.current(old), Some(expected));
     assert!(network.candidate(old, expected).is_err());

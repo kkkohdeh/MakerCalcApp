@@ -130,12 +130,19 @@ pub(super) fn neighbors() -> Result<Vec<recovery::Neighbor>, String> {
 }
 
 pub(super) fn ipv4_neighbor(row: &MIB_IPNET_ROW2) -> Option<recovery::Neighbor> {
-    // Windows Internet Connection Sharing can record a directly connected peer as permanent.
-    let usable = [NlnsReachable, NlnsPermanent].contains(&row.State);
+    use recovery::NeighborState;
+    let state = if row.State == NlnsPermanent {
+        NeighborState::Permanent
+    } else if row.State == NlnsReachable {
+        NeighborState::Reachable
+    } else if [NlnsStale, NlnsDelay, NlnsProbe].contains(&row.State) {
+        NeighborState::Stale
+    } else {
+        return None;
+    };
     // SAFETY: Flags and si_family are initialized by the IPv4 neighbor table API.
     if row.PhysicalAddressLength != 6
         || unsafe { row.Anonymous.Flags & 3 != 0 || row.Address.si_family != AF_INET }
-        || (!usable && ![NlnsStale, NlnsDelay, NlnsProbe].contains(&row.State))
     {
         return None;
     }
@@ -145,7 +152,7 @@ pub(super) fn ipv4_neighbor(row: &MIB_IPNET_ROW2) -> Option<recovery::Neighbor> 
         ip,
         row.InterfaceIndex,
         row.PhysicalAddress[..6].try_into().ok()?,
-        usable,
+        state,
     )
 }
 
